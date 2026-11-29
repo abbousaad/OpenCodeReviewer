@@ -114,6 +114,12 @@ Environment variables take precedence: when `OC_MODEL`, `SEVERITY_GATE`,
 matching field is read-only. With a key saved in
 Settings, the `-e DEEPSEEK_API_KEY` option above can be left out.
 
+## Theme
+
+Every page follows the system's light or dark setting. The **Theme** button in
+the header switches between `system`, `light` and `dark`; the choice is kept
+in the browser and applies to all pages and open tabs.
+
 ## Tips
 
 - Start with a small repository to check the model, key and cost.

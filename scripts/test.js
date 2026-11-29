@@ -654,6 +654,8 @@ test('dashboard requires a new password before the default login can do anything
   assert.equal(page.status, 302);
   assert.equal(page.headers.get('location'), '/login.html');
   assert.equal((await fetch(base + '/login.html')).status, 200);
+  // The sign-in page loads the theme script before anyone is signed in.
+  assert.equal((await fetch(base + '/theme.js')).status, 200);
   assert.match((await fetch(base + '/login.html')).headers.get('content-security-policy'), /default-src 'self'/);
 
   // DNS rebinding pages use their own hostname; cross-origin and non-JSON posts are refused.
