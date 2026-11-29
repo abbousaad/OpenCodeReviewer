@@ -23,5 +23,30 @@
         }
       }
     }
+  },
+  "agent": {
+    "review": {
+      "description": "Reviews the code included in the prompt. It has no tools.",
+      "mode": "primary",
+      "tools": {
+        "*": false
+      },
+      "permission": {
+        "read": "deny",
+        "edit": "deny",
+        "glob": "deny",
+        "grep": "deny",
+        "list": "deny",
+        "bash": "deny",
+        "task": "deny",
+        "external_directory": "deny",
+        "todowrite": "deny",
+        "question": "deny",
+        "webfetch": "deny",
+        "websearch": "deny",
+        "lsp": "deny",
+        "skill": "deny"
+      }
+    }
   }
 }

@@ -56,6 +56,15 @@ context to the configured model provider. The provider is configured in
 [`opencode.json`](../opencode.json); defaults live in
 [`review.config.json`](../review.config.json).
 
+## No tools
+
+Reviews run as the `review` agent defined in `opencode.json`, which has every
+tool denied. The prompt already contains the code, so the model never needs to
+read files, and the reviewed code cannot steer it into running commands. It
+also cuts the tokens per call: a one-line prompt took about 2,000 input tokens
+instead of 36,000 with OpenCode's default agent. A custom `OPENCODE_CONFIG`
+must define the same `review` agent.
+
 ## Batches and large files
 
 Files and diffs over the configured size limits are split into several

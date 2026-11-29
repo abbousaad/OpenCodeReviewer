@@ -13,9 +13,24 @@ import { batchDiffs } from '../src/core/diff.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { deflateRawSync } from 'node:zlib';
 
+// Dashboards started in a test, stopped before its fixture folder is removed:
+// a server still writing there makes the removal fail and keeps the runner alive.
+const servers = new WeakMap();
+
+async function stopServers(t) {
+  for (const server of servers.get(t) ?? []) {
+    if (server.exitCode !== null || server.signalCode !== null) continue;
+    server.kill();
+    await once(server, 'exit');
+  }
+}
+
 function fixture(t) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'oc-reviewer-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(async () => {
+    await stopServers(t);
+    rmSync(root, { recursive: true, force: true });
+  });
   const bin = path.join(root, 'bin');
   const repo = path.join(root, 'repo');
   mkdirSync(bin);
@@ -33,6 +48,8 @@ if (args[1] === '--help') {
 const prompt = require('node:fs').readFileSync(0, 'utf8');
 if (args.includes('--standalone') !== standalone) process.exit(2);
 if (args[args.indexOf('--format') + 1] !== 'json') process.exit(2);
+// Reviews run as the tool-less "review" agent from opencode.json.
+if (args[args.indexOf('--agent') + 1] !== 'review') process.exit(2);
 // The prompt must arrive on stdin, never as an argument.
 if (args.indexOf('-m') !== args.length - 2) process.exit(2);
 const model = args.at(-1);
@@ -45,10 +62,13 @@ for (const expected of (process.env.MOCK_CONTEXT || '').split(',').filter(Boolea
 const reply = process.env.MOCK_REPLY;
 if (process.env.MOCK_EXPECT_KEY !== undefined && process.env.DEEPSEEK_API_KEY !== process.env.MOCK_EXPECT_KEY) process.exit(2);
 trace('start');
-// fail-once: the first call crashes, later calls answer normally.
-if (reply === 'fail-once' && !require('node:fs').existsSync(process.env.MOCK_FAIL_MARKER)) {
-  require('node:fs').writeFileSync(process.env.MOCK_FAIL_MARKER, '');
-  process.exit(1);
+// The first N calls crash (MOCK_FAILS, or 1 for fail-once); later calls answer normally.
+const fails = reply === 'fail-once' ? 1 : Number(process.env.MOCK_FAILS || 0);
+if (fails) {
+  const fs = require('node:fs');
+  const calls = fs.existsSync(process.env.MOCK_FAIL_MARKER) ? Number(fs.readFileSync(process.env.MOCK_FAIL_MARKER, 'utf8')) : 0;
+  fs.writeFileSync(process.env.MOCK_FAIL_MARKER, String(calls + 1));
+  if (calls < fails) process.exit(1);
 }
 if (process.env.MOCK_DELAY_MS) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.MOCK_DELAY_MS));
@@ -59,7 +79,7 @@ if (reply !== 'no-usage') {
   for (const [id, reason] of [['one', 'tool-calls'], ['two', 'stop']]) {
     emit('step_start', {});
     if (reply === 'partial' && id === 'two') continue;
-    emit('step_finish', { id, reason, cost: 0.000125, tokens: {
+    emit('step_finish', { id, reason, cost: process.env.MOCK_NO_COST ? 0 : 0.000125, tokens: {
       input: 100, output: 20, reasoning: 10, cache: { read: 30, write: 5 },
     } });
   }
@@ -91,7 +111,11 @@ async function startDashboard(t, env) {
   let stdout = '';
   let stderr = '';
   server.stderr.on('data', (data) => { stderr += data; });
-  t.after(() => server.kill());
+  if (!servers.has(t)) {
+    servers.set(t, []);
+    t.after(() => stopServers(t));
+  }
+  servers.get(t).push(server);
   // The data directory line comes last in the startup output.
   const started = new Promise((resolve) => server.stdout.on('data', (data) => {
     stdout += data;
@@ -306,6 +330,7 @@ test('dashboard protects review jobs and uses the model selected for each job', 
       outputTokens: 120,
       costUsd: 0.0005,
       partial: false,
+      tokensPartial: false,
       totalTokens: 660,
     });
   }
@@ -1167,4 +1192,87 @@ test('the model call timeout defaults to 300 s, is validated, and OC_TIMEOUT_MS 
   assert.equal(loadConfig({ settings: { timeoutSeconds: 600 } }).timeoutSeconds, 450);
   process.env.OC_TIMEOUT_MS = '1000';
   assert.throws(() => loadConfig(), /Invalid timeoutSeconds: 1\. .*OC_TIMEOUT_MS is in milliseconds/);
+});
+
+test('a price in the config replaces a missing OpenCode price', (t) => {
+  const { root, repo, env } = fixture(t);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  const commit = () => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture', '--allow-empty');
+  git('init', '-q');
+  commit();
+  writeFileSync(path.join(repo, 'changed.js'), 'export const changed = true;\n');
+  git('add', '.');
+  commit();
+  const explicit = path.join(root, 'ci.config.json');
+  const ci = () => spawnSync(process.execPath, ['src/cli.js', 'ci', repo, '--base', 'HEAD^', '--config', explicit, '--model', 'test/priced'], {
+    env: { ...env, REPORT_DIR: repo, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_NO_COST: '1' },
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  const report = () => JSON.parse(readFileSync(path.join(repo, 'review-report.json'), 'utf8'));
+
+  writeFileSync(explicit, '{}');
+  assert.equal(ci().status, 0);
+  assert.equal(report().usage.costUsd, null);
+  assert.equal(report().usage.partial, true);
+
+  // 2 steps × 135 input and 30 output tokens, at $2 and $10 per million.
+  writeFileSync(explicit, JSON.stringify({ prices: { 'test/priced': { input: 2, output: 10 } } }));
+  const priced = ci();
+  assert.equal(priced.status, 0, priced.stderr);
+  assert.equal(report().usage.costUsd.toFixed(8), ((270 * 2 + 60 * 10) / 1e6).toFixed(8));
+  assert.equal(report().usage.partial, false);
+  assert.equal(report().usage.priced, 'settings');
+  assert.match(readFileSync(path.join(repo, 'review-report.md'), 'utf8'), /price set for this model in the settings/);
+
+  for (const prices of [{ 'no-slash': { input: 1, output: 1 } }, { 'test/priced': { input: -1, output: 1 } }, { 'test/priced': { input: 1 } }]) {
+    writeFileSync(explicit, JSON.stringify({ prices }));
+    const run = ci();
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /prices must be an object of provider\/model/);
+  }
+});
+
+test('failed batches can be retried into the same report', { timeout: 20000 }, async (t) => {
+  const fails = path.join(os.tmpdir(), `ocr-fails-${process.pid}-${Date.now()}`);
+  t.after(() => rmSync(fails, { force: true }));
+  // The first batch crashes on its call and on the automatic retry; the second succeeds.
+  const c = await dashboardClient(t, { MOCK_REPLY: 'major', MOCK_FAILS: '2', MOCK_FAIL_MARKER: fails });
+  writeFileSync(path.join(c.repo, 'second.js'), 'export const second = true;\n');
+  assert.equal((await c.call('PUT', '/api/settings', { settings: { batch: { maxFiles: 1 }, concurrency: 1 } })).status, 200);
+
+  const { data: started } = await c.call('POST', '/api/review', { repoRoot: c.repo });
+  const first = await c.waitFor(started.id, ['completed']);
+  assert.equal(first.report.errors.length, 1);
+  assert.match(first.report.errors[0].error, /The retry also failed/);
+  assert.equal(first.reportStatus, 'incomplete');
+  assert.equal(first.report.totalFindings, 1);
+  // A finding at the gate fails the run even though a batch failed.
+  assert.equal(first.gateFailed, true);
+
+  const retried = await c.call('POST', `/api/review/${started.id}/retry`);
+  assert.equal(retried.status, 202, JSON.stringify(retried.data));
+  const done = await c.waitFor(started.id, ['completed']);
+  assert.equal(done.reportStatus, 'complete');
+  assert.deepEqual(done.report.errors, []);
+  assert.equal(done.report.totalFindings, 2);
+  assert.equal(done.report.summaries.length, 2);
+  assert.deepEqual(done.progress, { total: 2, done: 2, current: null });
+  assert.ok(done.log.some((e) => e.type === 'retry' && e.batches === 1));
+  // Usage covers both successful calls; the ledger counts the run once.
+  assert.equal(done.usage.inputTokens, 2 * 2 * 135);
+  const stats = (await c.call('GET', '/api/stats')).data;
+  assert.equal(stats.allTime.runs, 1);
+  assert.equal(stats.allTime.inputTokens, 2 * 2 * 135);
+
+  assert.equal((await c.call('POST', `/api/review/${started.id}/retry`)).status, 409, 'nothing left to retry');
+
+  // A changed repository cannot be matched to the old batches.
+  rmSync(fails, { force: true });
+  const { data: again } = await c.call('POST', '/api/review', { repoRoot: c.repo });
+  await c.waitFor(again.id, ['completed']);
+  writeFileSync(path.join(c.repo, 'third.js'), 'export const third = true;\n');
+  const changed = await c.call('POST', `/api/review/${again.id}/retry`);
+  assert.equal(changed.status, 409);
+  assert.match(changed.data.error, /changed since this run/);
 });

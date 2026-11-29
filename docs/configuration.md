@@ -19,6 +19,7 @@ Settings live in `review.config.json`.
 | `timeoutSeconds`      | Model call timeout, `30` to `3600` (default `300`; env `OC_TIMEOUT_MS` in ms) |
 | `maxParallelReviews`  | Dashboard runs executed at once, `1` to `8` (default `1`; env `MAX_PARALLEL_REVIEWS`) |
 | `runsToKeep`          | Dashboard runs kept in history, `1` to `500` (default `50`) |
+| `prices`              | `{ "provider/model": { "input": 0.27, "output": 1.1 } }`, USD per million tokens |
 
 ## Precedence
 

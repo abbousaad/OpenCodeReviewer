@@ -5,8 +5,8 @@ This roadmap compares the current tool with the Master's final project brief,
 Codebases and Validating Business Logic Vulnerabilities*, and orders the
 remaining work. Section numbers (§) refer to the brief.
 
-Status as of 2026-11-27: `main` after #27. Items marked *(P0-01)* are
-finished on `feat/retry-and-pricing` and land on `main` with that merge.
+Status as of 2026-11-29: `main` after P0-01. Items marked *(P0-01)* landed
+with the `feat/retry-and-pricing` merge.
 
 ## Tracking
 
@@ -134,7 +134,7 @@ finding model and coverage data to build on.
 
 ### Phase 0: Finish the current branch and the study (WP1)
 
-- [ ] **P0-01** Merge `feat/retry-and-pricing` (retried calls, model prices,
+- [x] **P0-01** Merge `feat/retry-and-pricing` (retried calls, model prices,
       partial token flags).
 - [ ] **P0-02** State-of-the-art notes: SAST limits, LLM code review,
       multi-agent systems; read Shannon, alibaba/open-code-review,

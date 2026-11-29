@@ -6,7 +6,8 @@ import { readSettings } from './settings.js';
 import { buildBatches } from './batcher.js';
 import { readContextFile } from './contextFile.js';
 import { reviewBatch, runUnits } from './reviewer.js';
-import { buildReport, truncationWarning } from './report.js';
+import { sumUsage } from './opencodeClient.js';
+import { buildReport, priceUsage, truncationWarning } from './report.js';
 import { deleteRun, isRunId, loadAllRuns, loadRun, readUsage, recordUsage, saveRun } from './runs.js';
 
 /**
@@ -94,7 +95,7 @@ export function publicView(run) {
 
 /** The serializable part of a run. */
 function record(job) {
-  const { emitter, controller, config, ...run } = job;
+  const { emitter, controller, config, retry, ...run } = job;
   return run;
 }
 
@@ -156,11 +157,11 @@ function pump() {
 
 async function execute(job) {
   job.status = 'running';
-  job.startedAt = new Date().toISOString();
+  job.startedAt ??= new Date().toISOString();
   persist(job);
   emit(job, { type: 'status', status: 'running' });
   try {
-    await run(job);
+    await (job.retry ? rerun(job) : run(job));
   } catch (err) {
     job.status = 'error';
     job.error = err?.message || String(err);
@@ -172,7 +173,8 @@ async function execute(job) {
 function finish(job) {
   job.finishedAt = new Date().toISOString();
   job.progress.current = null;
-  if (job.report) recordUsage(job.report.usage, job.finishedAt, job.repoId);
+  if (job.retry?.usage) recordUsage(job.retry.usage, job.finishedAt, job.repoId, { newRun: false });
+  else if (job.report && !job.retry) recordUsage(job.report.usage, job.finishedAt, job.repoId);
   persist(job);
   active.delete(job.id);
   job.emitter.removeAllListeners();
@@ -189,6 +191,26 @@ function emit(job, event) {
 /** Replay a run's saved events, putting the report back on the final one. */
 export function replay(run) {
   return (run.log ?? []).map((ev) => (TERMINAL_EVENTS.includes(ev.type) && run.report ? { ...ev, report: run.report } : ev));
+}
+
+function progress(job) {
+  return (p) => {
+    if (p.phase === 'start') {
+      job.progress.current = p.label;
+      emit(job, { type: 'batch-start', index: p.index, total: p.total, label: p.label });
+    } else {
+      job.progress.done = p.completed;
+      emit(job, {
+        type: 'batch-done',
+        index: p.index,
+        completed: p.completed,
+        total: p.total,
+        label: p.label,
+        findingCount: p.findingCount,
+        error: p.error,
+      });
+    }
+  };
 }
 
 async function run(job) {
@@ -211,27 +233,7 @@ async function run(job) {
     run: () => reviewBatch(b, { config: job.config, contextText: context.text, signal }),
   }));
 
-  const results = await runUnits(runnable, {
-    concurrency: job.config.concurrency,
-    signal,
-    onProgress: (p) => {
-      if (p.phase === 'start') {
-        job.progress.current = p.label;
-        emit(job, { type: 'batch-start', index: p.index, total: p.total, label: p.label });
-      } else {
-        job.progress.done = p.completed;
-        emit(job, {
-          type: 'batch-done',
-          index: p.index,
-          completed: p.completed,
-          total: p.total,
-          label: p.label,
-          findingCount: p.findingCount,
-          error: p.error,
-        });
-      }
-    },
-  });
+  const results = await runUnits(runnable, { concurrency: job.config.concurrency, signal, onProgress: progress(job) });
 
   const cancelled = signal.aborted;
   const finished = results.filter(Boolean);
@@ -249,6 +251,99 @@ async function run(job) {
   });
   job.status = cancelled ? 'cancelled' : 'completed';
   emit(job, { type: cancelled ? 'cancelled' : 'complete', report: job.report });
+}
+
+/**
+ * Queue a retry of a finished run's failed batches, merged into its report.
+ * The batches are rebuilt from `repoRoot` and matched by label, so a run
+ * whose repository or batch settings changed is refused instead of merged
+ * into the wrong report. Clipped batches would fail the same way, so they
+ * are not retried. Returns { status, body } for the HTTP response.
+ */
+export async function retryJob(id, repoRoot) {
+  if (active.has(id)) return { status: 409, body: { error: 'This run is still active.' } };
+  const saved = isRunId(id) && index.has(id) ? loadRun(id) : null;
+  if (!saved) return { status: 404, body: { error: 'job not found' } };
+  const failed = new Set((saved.report?.errors ?? []).map((e) => e.label));
+  if (saved.status !== 'completed' || !failed.size) {
+    return { status: 409, body: { error: 'Only a finished run with failed batches can be retried.' } };
+  }
+  let config;
+  let built;
+  try {
+    // Keep the run's own model and gate, so the merged report stays consistent.
+    config = loadConfig({ repoRoot, settings: readSettings(), overrides: { model: saved.model, severityGate: saved.severityGate } });
+    built = await buildBatches(repoRoot, config);
+  } catch (err) {
+    return { status: 409, body: { error: err.message } };
+  }
+  const reviewed = saved.report.meta?.reviewedFiles ?? [];
+  const batches = built.batches.filter((b) => failed.has(b.label));
+  if (built.files.length !== reviewed.length || built.files.some((f, i) => f !== reviewed[i]) || batches.length !== failed.size) {
+    return { status: 409, body: { error: 'The repository or the batch settings changed since this run, so its failed batches cannot be matched. Start a new review instead.' } };
+  }
+  const retryable = batches.filter((b) => !b.truncated);
+  if (!retryable.length) {
+    return { status: 409, body: { error: 'The failed batches had lines clipped at the size limit and would fail again. Raise the size limit or exclude those files, then start a new review.' } };
+  }
+  if (active.has(id)) return { status: 409, body: { error: 'This run is still active.' } };
+
+  const emitter = new EventEmitter();
+  emitter.setMaxListeners(0);
+  const job = {
+    ...saved,
+    status: 'queued',
+    error: null,
+    config,
+    emitter,
+    controller: new AbortController(),
+    progress: { total: retryable.length, done: 0, current: null },
+    retry: { batches: retryable, usage: null, total: saved.progress.total },
+  };
+  active.set(id, job);
+  queue.push(id);
+  emit(job, { type: 'retry', batches: retryable.length });
+  persist(job);
+  emit(job, { type: 'status', status: 'queued', position: queue.length });
+  pump();
+  return { status: 202, body: summarize(job) };
+}
+
+/** Run the batches queued by retryJob and merge their results into the report. */
+async function rerun(job) {
+  const { signal } = job.controller;
+  const previous = job.report;
+  const { batches, total } = job.retry;
+  const context = readContextFile(job.repoRoot, job.config);
+  const runnable = batches.map((b) => ({
+    label: b.label,
+    run: () => reviewBatch(b, { config: job.config, contextText: context.text, signal }),
+  }));
+  const results = (await runUnits(runnable, { concurrency: job.config.concurrency, signal, onProgress: progress(job) }))
+    .filter(Boolean);
+  const done = new Set(results.map((r) => r.label));
+
+  // The earlier findings and usage stay as one result; failed batches that
+  // did not run again keep their error.
+  job.report = buildReport({
+    mode: previous.mode,
+    meta: previous.meta,
+    results: [
+      { label: 'previous', findings: previous.findings, usage: previous.usage },
+      ...previous.summaries.map((s) => ({ label: s.label, summary: s.summary })),
+      ...previous.errors.filter((e) => !done.has(e.label)).map((e) => ({ label: e.label, error: e.error })),
+      ...results,
+    ],
+    contextWarning: previous.contextWarning,
+    config: { ...job.config, prices: {} },
+  });
+  // The earlier usage was priced already; price the new calls on their own.
+  job.retry.usage = priceUsage(sumUsage(results.map((r) => r.usage)), job.config);
+  job.report.usage = sumUsage([previous.usage, job.retry.usage]);
+  if (previous.usage?.priced || job.retry.usage.priced) job.report.usage.priced = 'settings';
+  job.progress = { total, done: total, current: null };
+  job.status = 'completed';
+  emit(job, { type: 'complete', report: job.report });
 }
 
 /**

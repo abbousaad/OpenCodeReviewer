@@ -20,6 +20,8 @@ const DEFAULTS = {
   maxParallelReviews: 1,
   runsToKeep: 50,
   timeoutSeconds: 300,
+  // USD per million tokens, by model, for models OpenCode has no price for.
+  prices: {},
   batch: { maxFiles: 6, maxBytes: 48000 },
   diff: { maxHunkBytesPerCall: 48000 },
   include: ['**/*.{js,jsx,ts,tsx,mjs,cjs,py,go,rb,rs,java,kt,php,c,cc,cpp,h,hpp,cs,swift,scala,sh,sql,vue,svelte}'],
@@ -33,7 +35,7 @@ const DEFAULTS = {
 const REPO_KEYS = ['contextFile', 'contextFileAliases', 'batch', 'diff', 'include', 'exclude'];
 // Keys the dashboard settings page saves.
 export const SETTINGS_KEYS = [
-  'model', 'severityGate', 'concurrency', 'maxParallelReviews', 'runsToKeep', 'timeoutSeconds',
+  'model', 'severityGate', 'concurrency', 'maxParallelReviews', 'runsToKeep', 'timeoutSeconds', 'prices',
   'contextFileRequired', 'batch', 'diff', 'include', 'exclude',
 ];
 
@@ -45,6 +47,9 @@ export const isConcurrency = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_CO
 export const MAX_PARALLEL_REVIEWS = 8;
 export const MAX_RUNS_TO_KEEP = 500;
 export const TIMEOUT_RANGE = [30, 3600];
+const isPrice = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 10000;
+const isPrices = (v) => isPlainObject(v) && Object.entries(v).every(([model, p]) => MODEL_PATTERN.test(model)
+  && isPlainObject(p) && Object.keys(p).every((k) => k === 'input' || k === 'output') && isPrice(p.input) && isPrice(p.output));
 const inRange = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max;
 const RULES = {
   model: [(v) => typeof v === 'string' && MODEL_PATTERN.test(v), 'in provider/model format'],
@@ -55,6 +60,7 @@ const RULES = {
   concurrency: [isConcurrency, `an integer from 1 to ${MAX_CONCURRENCY}`],
   maxParallelReviews: [inRange(1, MAX_PARALLEL_REVIEWS), `an integer from 1 to ${MAX_PARALLEL_REVIEWS}`],
   runsToKeep: [inRange(1, MAX_RUNS_TO_KEEP), `an integer from 1 to ${MAX_RUNS_TO_KEEP}`],
+  prices: [isPrices, 'an object of provider/model → { input, output } USD per million tokens (0 to 10000)'],
   timeoutSeconds: [inRange(...TIMEOUT_RANGE), `an integer from ${TIMEOUT_RANGE[0]} to ${TIMEOUT_RANGE[1]}`],
   include: [isTextList, 'a list of nonempty strings'],
   exclude: [isTextList, 'a list of nonempty strings'],

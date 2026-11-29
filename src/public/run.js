@@ -35,6 +35,7 @@ function render() {
   const active = ACTIVE.includes(run.status);
   $('cancel').classList.toggle('hidden', !['queued', 'running'].includes(run.status));
   $('delete').classList.toggle('hidden', active);
+  $('retry').classList.toggle('hidden', !(run.status === 'completed' && run.report?.errors.length));
   for (const kind of ['md', 'json']) {
     $(`dl-${kind}`).classList.toggle('hidden', !run.report);
     $(`dl-${kind}`).href = `/api/review/${run.id}/report.${kind}`;
@@ -170,6 +171,7 @@ function describe(e) {
     case 'context': return `context file: ${e.path}`;
     case 'batch-start': return `start ${e.label}`;
     case 'batch-done': return `[${e.completed}/${e.total}] ${e.label} — ${e.error ? 'error: ' + e.error : e.findingCount + ' finding(s)'}`;
+    case 'retry': return `retry: ${e.batches} failed batch(es)`;
     case 'complete': return 'completed';
     case 'cancelled': return 'cancelled';
     case 'error': return `failed: ${e.error}`;
@@ -220,6 +222,14 @@ $('cancel').addEventListener('click', async () => {
   const res = await postJson(`/api/review/${run.id}/cancel`);
   if (!res.ok) showBanner((await res.json()).error || 'Could not cancel the run.');
   $('cancel').disabled = false;
+  load();
+});
+
+$('retry').addEventListener('click', async () => {
+  $('retry').disabled = true;
+  const res = await postJson(`/api/review/${run.id}/retry`);
+  if (!res.ok) showBanner((await res.json().catch(() => ({}))).error || 'Could not retry the failed batches.');
+  $('retry').disabled = false;
   load();
 });
 

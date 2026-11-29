@@ -53,6 +53,12 @@ summaries and the activity log. Reports download as Markdown or JSON.
 - **Timeouts:** each model call stops after `timeoutSeconds` (default 300).
   A batch whose call times out or crashes is retried once before it counts as
   failed. Set it in **Settings** or lock it with `OC_TIMEOUT_MS` (milliseconds).
+- **Retry failed batches:** a finished run with failed batches has a
+  **Retry failed batches** button. It runs those batches again with the run's
+  model and gate and merges them into the same report. If the files or the
+  batch settings changed since the run, the batches cannot be matched and the
+  retry is refused. Batches that failed because lines were clipped are not
+  retried. The usage is added to the run's spend, not counted as a new run.
 - **Cancel:** a queued run is dropped at once. A running run starts no new
   batches, stops the model calls in flight and keeps the findings so far.
 - **History:** runs are saved in `/data/runs/` (mode `0600`) and survive
@@ -61,6 +67,10 @@ summaries and the activity log. Reports download as Markdown or JSON.
 - **Spend:** the dashboard shows the estimated USD cost and tokens for all time
   and this month. Totals live in `/data/usage.json` and still count runs that
   were deleted or pruned.
+- **Prices:** when OpenCode has no price for a model, the cost shows as
+  unavailable. Add the model's price under **Settings → Model prices**, as
+  `provider/model input output` in USD per million tokens. A price set there
+  replaces OpenCode's own, and cached input is billed at the input price.
 
 ## Repositories
 

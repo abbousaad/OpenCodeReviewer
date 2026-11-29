@@ -38,11 +38,22 @@ export function buildReport({ mode, meta, results, contextWarning, config }) {
     gateFailed,
     status: errors.length ? 'incomplete' : 'complete',
     totalFindings: findings.length,
-    usage: sumUsage(results.map(result => result.usage)),
+    usage: priceUsage(sumUsage(results.map(result => result.usage)), config),
     findings: sortFindings(findings),
     summaries,
     errors,
   };
+}
+
+/**
+ * Apply a price from config.prices for the model, if one is set. It replaces
+ * OpenCode's own cost, and cached input is billed at the input price.
+ */
+export function priceUsage(usage, config) {
+  const price = config.prices?.[config.model];
+  if (!price || usage.inputTokens == null) return usage;
+  const costUsd = (usage.inputTokens * price.input + usage.outputTokens * price.output) / 1e6;
+  return { ...usage, costUsd, partial: Boolean(usage.tokensPartial), priced: 'settings' };
 }
 
 function highestSeverity(findings) {
@@ -86,6 +97,7 @@ export function renderMarkdown(report) {
   });
   lines.push(`- **Tokens:** ${tokens}`);
   lines.push(`- **Estimated review cost (USD):** ${cost}`);
+  if (report.usage?.priced === 'settings') lines.push('- The cost uses the price set for this model in the settings.');
   if (partial) lines.push('- Some usage or pricing data was unavailable.');
   lines.push('');
 
