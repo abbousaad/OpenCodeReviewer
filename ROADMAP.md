@@ -151,12 +151,12 @@ finding model and coverage data to build on.
 - [ ] **P1-01** First benchmark case from the todo lab app: the vulnerable
       version, a fixed version, and a ground-truth file listing the two
       planted bugs. Today's baseline: 2 of 2 found; 2 of 5 major and critical
-      findings match the ground truth.
+      findings match the ground truth (#30).
 - [ ] **P1-02** Benchmark layout: one vulnerable app and its fixed version per
       case, each with `BUSINESS_LOGIC.md` and a ground-truth file (file, line
       range, CWE, class, business rule, difficulty).
 - [ ] **P1-03** `scripts/eval/`: precision, recall, F1, paired recall,
-      coverage, tokens / cost / time, and stability over N runs. Needs P1-07.
+      coverage, tokens / cost / time, and stability over N runs (#31). Needs P1-07 (#15).
 - [ ] **P1-04** Cover the §6 range from basic to advanced: BOLA/BFLA, mass
       assignment, injection with filter/WAF bypass, SSRF, deserialization,
       prototype pollution, race conditions, auth/JWT flaws, business logic
