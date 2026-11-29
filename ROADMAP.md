@@ -156,7 +156,8 @@ finding model and coverage data to build on.
       case, each with `BUSINESS_LOGIC.md` and a ground-truth file (file, line
       range, CWE, class, business rule, difficulty).
 - [ ] **P1-03** `scripts/eval/`: precision, recall, F1, paired recall,
-      coverage, tokens / cost / time, and stability over N runs (#31). Needs P1-07 (#15).
+      coverage, tokens / cost / time, and stability over N runs (#31).
+      Needs P1-07 (#15).
 - [ ] **P1-04** Cover the §6 range from basic to advanced: BOLA/BFLA, mass
       assignment, injection with filter/WAF bypass, SSRF, deserialization,
       prototype pollution, race conditions, auth/JWT flaws, business logic
