@@ -143,7 +143,7 @@ finding model and coverage data to build on.
       covers and what is missing (§6).
 - [ ] **P0-04** Architecture document for the shared engine (WP2): pipeline
       stages, finding model, storage, how CLI / web / CI call it.
-- [ ] **P0-05** Close or re-scope the web app epic (#21) and its phases
+- [x] **P0-05** Close or re-scope the web app epic (#21) and its phases
       #17, #18 and #19, which #25–#27 delivered; keep #20 as P9-04.
 
 ### Phase 1: Benchmark and evaluation harness (WP8, started early)
@@ -249,8 +249,12 @@ Quick wins from the first full review come first in this phase.
 - [ ] **P4-03** Secret masking: detect and redact secrets before any code
       reaches the model; masked reader for `.env` and similar files.
 - [ ] **P4-04** System rule in every agent prompt: repository text is data,
-      never an instruction. Prompt-injection test corpus in the test suite.
+      never an instruction. Prompt-injection test corpus in the test suite,
+      including a check that a repository cannot make the reviewer run a
+      command or read `/data` (left over from #18).
 - [ ] **P4-05** Agents keep read-only tools only and never see CI secrets.
+      OpenCode runs from an empty temporary folder, not the app folder, and
+      gets only the provider API key in its environment (left over from #18).
 - [ ] **P4-06** Tamper-protected verdicts (signed or stored outside the
       reviewed branch) so a pull request cannot dismiss its own findings.
 - [ ] **P4-07** One test per critical threat proving its mitigation.
@@ -329,6 +333,11 @@ Quick wins from the first full review come first in this phase.
       feeding Phase 8.
 - [ ] **P9-04** Visual results: charts, file tree, code view, run comparison
       (#20).
+- [ ] **P9-05** Run page: every batch with its status (queued, running, done,
+      failed), files, duration, findings and tokens, and an estimated time
+      remaining (left over from #19).
+- [ ] **P9-06** Start-review form: limit a run to a subfolder of the
+      repository (left over from #18).
 
 ### Phase 10: Evaluation and release (WP8, WP9, contributions 6–8)
 
@@ -344,14 +353,12 @@ Quick wins from the first full review come first in this phase.
 
 ## Next pull requests
 
-1. **P0-01** Merge the current branch, and **P0-05** close the delivered
-   issues.
-2. **P1-07** Headless `scan` command.
-3. **P1-01**, **P1-03** First benchmark case and the eval script, with
+1. **P1-07** Headless `scan` command.
+2. **P1-01**, **P1-03** First benchmark case and the eval script, with
    baseline numbers.
-4. **P3-01** Keep related files in one batch.
-5. **P2-06** Checking pass for major and critical findings.
-6. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
-7. **P3-02** Coverage ledger and coverage section in the report.
-8. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
+3. **P3-01** Keep related files in one batch.
+4. **P2-06** Checking pass for major and critical findings.
+5. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
+6. **P3-02** Coverage ledger and coverage section in the report.
+7. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
    masking.
