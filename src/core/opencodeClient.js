@@ -38,8 +38,12 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
         runOptions = undefined;
         throw err;
       });
-    const args = ['run', ...(await runOptions), '--format', 'json', '-m', model];
+    // The "review" agent in opencode.json has every tool denied: the prompt
+    // already holds the code, and tools add tokens and let reviewed code
+    // steer the agent. OpenCode 2.x reads opencode.json from the cwd.
+    const args = ['run', ...(await runOptions), '--agent', 'review', '--format', 'json', '-m', model];
     const invocation = execFileP('opencode', args, {
+      cwd: ROOT,
       env,
       timeout,
       maxBuffer: 32 * 1024 * 1024,
@@ -65,14 +69,15 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
   }
   const result = parseRunOutput(stdout);
   result.error ??= failure;
-  if (result.error) result.usage.partial = true;
+  if (result.error) Object.assign(result.usage, { partial: true, tokensPartial: true });
   result.retryable = Boolean(failure) && retryable;
   return result;
 }
 
 function parseRunOutput(stdout) {
   const text = [];
-  const usage = { inputTokens: null, outputTokens: null, costUsd: null, partial: false };
+  // partial: some token counts or prices are missing. tokensPartial: token counts only.
+  const usage = { inputTokens: null, outputTokens: null, costUsd: null, partial: false, tokensPartial: false };
   const stepIds = new Set();
   let started = 0;
   let finished = 0;
@@ -107,14 +112,15 @@ function parseRunOutput(stdout) {
       usage.inputTokens = input.reduce((sum, count) => sum + count, usage.inputTokens ?? 0);
       usage.outputTokens = output.reduce((sum, count) => sum + count, usage.outputTokens ?? 0);
     } else {
-      usage.partial = true;
+      usage.tokensPartial = true;
     }
     // OpenCode can emit zero when it has no catalog price for a model.
     if (Number.isFinite(cost) && cost > 0) usage.costUsd = (usage.costUsd ?? 0) + cost;
     else usage.partial = true;
   }
 
-  if (!finished || finished < started || lastReason === 'tool-calls') usage.partial = true;
+  if (!finished || finished < started || lastReason === 'tool-calls') usage.tokensPartial = true;
+  usage.partial ||= usage.tokensPartial;
   return { text: text.join('').trim(), usage, error };
 }
 
@@ -124,9 +130,11 @@ function isTokenCount(value) {
 
 export function sumUsage(measurements) {
   const initial = measurements.length ? null : 0;
-  const usage = { inputTokens: initial, outputTokens: initial, costUsd: initial, partial: false };
+  const usage = { inputTokens: initial, outputTokens: initial, costUsd: initial, partial: false, tokensPartial: false };
   for (const measured of measurements) {
     usage.partial ||= !measured || measured.partial;
+    // Older saved usage has no tokensPartial, so fall back to partial.
+    usage.tokensPartial ||= !measured || (measured.tokensPartial ?? measured.partial);
     for (const field of ['inputTokens', 'outputTokens', 'costUsd']) {
       if (measured?.[field] != null) usage[field] = (usage[field] ?? 0) + measured[field];
     }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import {
-  cancelJob, deleteJob, getJob, listJobs, publicView, replay, startReview, stats, TERMINAL_EVENTS,
+  cancelJob, deleteJob, getJob, listJobs, publicView, replay, retryJob, startReview, stats, TERMINAL_EVENTS,
 } from '../core/jobs.js';
 import { renderMarkdown } from '../core/report.js';
 import { ConfigError, loadConfig, MODEL_PATTERN, SEVERITY_ORDER } from '../core/config.js';
@@ -89,6 +89,30 @@ router.get('/review/:id', (req, res) => {
 
 router.post('/review/:id/cancel', (req, res) => {
   const { status, body } = cancelJob(req.params.id);
+  res.status(status).json(body);
+});
+
+/** Re-run a finished run's failed batches and merge them into its report. */
+router.post('/review/:id/retry', async (req, res) => {
+  const run = getJob(req.params.id);
+  if (!run) return res.status(404).json({ error: 'job not found' });
+  let root;
+  if (run.repoId) {
+    const repo = getRepo(run.repoId);
+    if (!repo) return res.status(409).json({ error: 'The repository of this run was removed.' });
+    try {
+      root = repoPath(repo);
+    } catch (err) {
+      if (!(err instanceof RepoError)) throw err;
+      return res.status(err.status).json({ error: err.message });
+    }
+  } else {
+    try {
+      root = resolveWithin(reviewRoot, run.repoRoot);
+    } catch { /* missing folder */ }
+    if (!root) return res.status(409).json({ error: 'The folder of this run is missing or outside the review root.' });
+  }
+  const { status, body } = await retryJob(run.id, root);
   res.status(status).json(body);
 });
 

@@ -69,21 +69,24 @@ export function loadAllRuns() {
 
 const emptyTotals = () => ({ costUsd: 0, inputTokens: 0, outputTokens: 0, runs: 0, partial: false });
 
-function addTo(totals, usage) {
-  totals.runs += 1;
+function addTo(totals, usage, newRun) {
+  if (newRun) totals.runs += 1;
   totals.costUsd += usage?.costUsd ?? 0;
   totals.inputTokens += usage?.inputTokens ?? 0;
   totals.outputTokens += usage?.outputTokens ?? 0;
   totals.partial ||= !usage || usage.partial || usage.costUsd == null;
 }
 
-/** Add one finished run's usage to the all-time and monthly totals. */
-export function recordUsage(usage, finishedAt = new Date().toISOString(), repoId = null) {
+/**
+ * Add one finished run's usage to the all-time and monthly totals. A retry of
+ * failed batches adds its usage with `newRun` false, so the run counts once.
+ */
+export function recordUsage(usage, finishedAt = new Date().toISOString(), repoId = null, { newRun = true } = {}) {
   const ledger = readUsage();
   const month = finishedAt.slice(0, 7);
-  addTo(ledger.allTime, usage);
-  addTo((ledger.months[month] ??= emptyTotals()), usage);
-  if (repoId) addTo((ledger.repos[repoId] ??= emptyTotals()), usage);
+  addTo(ledger.allTime, usage, newRun);
+  addTo((ledger.months[month] ??= emptyTotals()), usage, newRun);
+  if (repoId) addTo((ledger.repos[repoId] ??= emptyTotals()), usage, newRun);
   writeJson(USAGE_FILE, ledger);
 }
 

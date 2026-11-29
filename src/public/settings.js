@@ -17,6 +17,7 @@ function render(data) {
   $('severityGate').value = settings.severityGate;
   $('include').value = settings.include.join('\n');
   $('exclude').value = settings.exclude.join('\n');
+  $('prices').value = Object.entries(settings.prices).map(([model, p]) => `${model} ${p.input} ${p.output}`).join('\n');
   $('batch.maxFiles').value = settings.batch.maxFiles;
   $('batch.maxBytes').value = settings.batch.maxBytes;
   $('diff.maxHunkBytesPerCall').value = settings.diff.maxHunkBytesPerCall;
@@ -73,6 +74,16 @@ function lines(id) {
   return list.length ? list : null;
 }
 
+// "provider/model input output" lines. A malformed line is sent as written so the server names it.
+function prices() {
+  const entries = (lines('prices') ?? []).map((line) => {
+    const [model, input, output, ...rest] = line.split(/\s+/);
+    const num = (v) => (v !== undefined && v !== '' && !Number.isNaN(Number(v)) ? Number(v) : v ?? null);
+    return [model, rest.length ? { input: line } : { input: num(input), output: num(output) }];
+  });
+  return entries.length ? Object.fromEntries(entries) : null;
+}
+
 function collect() {
   const settings = {};
   const model = $('model-select').value || $('model-custom').value.trim();
@@ -80,6 +91,7 @@ function collect() {
   settings.severityGate = $('severityGate').value;
   settings.include = lines('include');
   settings.exclude = lines('exclude');
+  settings.prices = prices();
   settings.contextFileRequired = $('contextFileRequired').checked;
   const nested = {};
   for (const id of NUMBER_FIELDS) {
