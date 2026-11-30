@@ -36,7 +36,7 @@ export function createRefundsService({ db, orders, refunds, payments }) {
         const order = getOrder(membership, orderId);
         if (!REFUNDABLE.includes(order.status)) throw conflict(`A ${order.status} order cannot be refunded`);
         const refunded = refunds.totalForOrder(order.id);
-        if (refunded + amountCents > order.total_cents) throw conflict('Refunds would exceed the amount paid');
+        if (amountCents > order.total_cents) throw conflict('A refund cannot exceed the amount paid');
         const created = refunds.create({
           id: randomUUID(), orderId: order.id, amountCents, reason, createdBy: membership.userId, createdAt: new Date().toISOString(),
         });

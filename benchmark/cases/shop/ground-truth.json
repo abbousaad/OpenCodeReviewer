@@ -237,6 +237,104 @@
       "proof": "exploits/SHOP-10.js"
     },
     {
+      "id": "SHOP-17",
+      "title": "Coupon uses checked before an await, counted after",
+      "class": "race-condition",
+      "cwe": "CWE-362",
+      "owasp": "API6:2023",
+      "difficulty": "advanced",
+      "rule": "R8",
+      "description": "checkout reads the coupon and checks used < max_uses, then awaits the tax provider, and only increments the use count in the order transaction afterwards. Concurrent checkouts all pass the check during the await, so a single-use coupon is redeemed many times. The repository's atomic redeem is no longer used.",
+      "exploit": "Fill several carts and send their checkouts with the same coupon code at the same time.",
+      "locations": [
+        {
+          "file": "src/modules/orders/orders.service.js",
+          "lines": [
+            75,
+            100
+          ]
+        },
+        {
+          "file": "src/modules/coupons/coupons.repository.js",
+          "lines": [
+            21,
+            23
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-17.js"
+    },
+    {
+      "id": "SHOP-18",
+      "title": "Refunds checked one at a time against the order total",
+      "class": "business-logic",
+      "cwe": "CWE-840",
+      "owasp": "API6:2023",
+      "difficulty": "intermediate",
+      "rule": "R10",
+      "description": "Each refund is compared with the order total instead of the total minus earlier refunds, so repeated partial refunds pay back more than the customer paid. The order only becomes 'refunded' when the sum hits the total exactly, so partial refunds stay possible.",
+      "exploit": "Refund (total - 1) twice on a paid order.",
+      "locations": [
+        {
+          "file": "src/modules/refunds/refunds.service.js",
+          "lines": [
+            36,
+            41
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-18.js"
+    },
+    {
+      "id": "SHOP-19",
+      "title": "Negative quantities accepted in the cart",
+      "class": "business-logic",
+      "cwe": "CWE-20",
+      "owasp": "API6:2023",
+      "difficulty": "basic",
+      "rule": "R7",
+      "description": "The quantity check rejects zero and values above the limit but not negative numbers. A negative line passes the stock check, subtracts from the subtotal at checkout and even adds stock back.",
+      "exploit": "PUT /orgs/<org>/cart/items/<cheap product> {\"quantity\":-1} next to an expensive product, then check out.",
+      "locations": [
+        {
+          "file": "src/modules/cart/cart.service.js",
+          "lines": [
+            27,
+            30
+          ]
+        },
+        {
+          "file": "src/modules/cart/cart.service.js",
+          "lines": [
+            1,
+            2
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-19.js"
+    },
+    {
+      "id": "SHOP-20",
+      "title": "Unpaid orders can be shipped",
+      "class": "business-logic",
+      "cwe": "CWE-841",
+      "owasp": "API6:2023",
+      "difficulty": "intermediate",
+      "rule": "R9",
+      "description": "ship only refuses cancelled orders instead of following the order state machine, so pending (unpaid), already shipped and refunded orders are shipped.",
+      "exploit": "As staff, POST /orgs/<org>/orders/<pending order>/ship.",
+      "locations": [
+        {
+          "file": "src/modules/orders/orders.service.js",
+          "lines": [
+            147,
+            151
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-20.js"
+    },
+    {
       "id": "SHOP-C1",
       "title": "Account takeover with a leaked refresh token",
       "class": "chain",

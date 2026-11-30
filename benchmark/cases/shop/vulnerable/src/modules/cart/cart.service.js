@@ -1,5 +1,5 @@
-import { conflict, notFound } from '../../lib/errors.js';
-import { onlyKeys, requireInt } from '../../lib/validate.js';
+import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { onlyKeys } from '../../lib/validate.js';
 
 export const MAX_QUANTITY = 100;
 
@@ -24,7 +24,10 @@ export function createCartService({ cart, products }) {
      */
     setItem(membership, productId, body) {
       onlyKeys(body, ['quantity', 'unitPriceCents']);
-      const quantity = requireInt(body.quantity, 'quantity', { min: 1, max: MAX_QUANTITY });
+      const { quantity } = body;
+      if (!Number.isInteger(quantity) || quantity === 0 || quantity > MAX_QUANTITY) {
+        throw badRequest(`quantity must be a whole number up to ${MAX_QUANTITY}`);
+      }
       const product = products.find(membership.orgId, productId);
       if (!product) throw notFound('Product');
       if (product.stock < quantity) throw conflict('Not enough stock');

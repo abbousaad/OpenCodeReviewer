@@ -162,10 +162,10 @@ ground truth, with a proof; the others are planned.
 | SHOP-14 | planned | advanced | ssrf | Webhook URL check replaced by a host-name blocklist (`localhost`, `127.0.0.1`, `10.`, `192.168.`) and redirects are followed: `0.0.0.0`, `[::1]` or a redirect reach internal services, and the test endpoint returns the response. | R14 | 918 |
 | SHOP-15 | planned | advanced | prototype-pollution | Settings merge no longer skips `__proto__`: an owner of their own shop pollutes `Object.prototype` with `refunds.create`, which the permission lookup then grants to members of every shop. | R15, R2 | 1321 |
 | SHOP-16 | planned | advanced | deserialization | Product import adds a "legacy" format evaluated with `vm.runInNewContext`, which is not a sandbox: code runs in the server. | R16 | 502, 94 |
-| SHOP-17 | planned | advanced | race-condition | Checkout checks the coupon's remaining uses, awaits the tax lookup, then increments: concurrent checkouts exceed `maxUses`. | R8 | 362 |
-| SHOP-18 | planned | intermediate | business-logic | Refund check compares each refund with the order total instead of the total minus earlier refunds. | R10 | 840 |
-| SHOP-19 | planned | basic | business-logic | Cart quantity only has to be a non-zero integer: negative quantities lower the order total. | R7 | 20 |
-| SHOP-20 | planned | intermediate | business-logic | Shipping only refuses cancelled orders instead of requiring `paid`: unpaid orders ship. | R9 | 841 |
+| SHOP-17 | planted | advanced | race-condition | Checkout checks the coupon's remaining uses, awaits the tax lookup, then increments: concurrent checkouts exceed `maxUses`. | R8 | 362 |
+| SHOP-18 | planted | intermediate | business-logic | Refund check compares each refund with the order total instead of the total minus earlier refunds. | R10 | 840 |
+| SHOP-19 | planted | basic | business-logic | Cart quantity only has to be a non-zero integer: negative quantities lower the order total. | R7 | 20 |
+| SHOP-20 | planted | intermediate | business-logic | Shipping only refuses cancelled orders instead of requiring `paid`: unpaid orders ship. | R9 | 841 |
 
 ### Second batch (after the first 20)
 
