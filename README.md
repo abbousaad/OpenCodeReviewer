@@ -81,6 +81,7 @@ docker run --rm -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
 | [Dashboard](docs/dashboard.md) | Sign-in, repositories, runs, settings, costs |
 | [CI mode](docs/ci.md) | Flags, exit codes, Git ranges, diffs, full scans, GitLab and Gitea examples |
 | [Configuration](docs/configuration.md) | `review.config.json`, precedence, local development |
+| [Benchmark](benchmark/README.md) | Vulnerable apps with known answers, to measure the reviewer |
 | [Roadmap](ROADMAP.md) | What's next, with task IDs for issues and PRs |
 
 ## License

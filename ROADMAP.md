@@ -154,9 +154,12 @@ finding model and coverage data to build on.
       version, a fixed version, and a ground-truth file listing the two
       planted bugs. Today's baseline: 2 of 2 found; 2 of 5 major and critical
       findings match the ground truth (#30).
-- [ ] **P1-02** Benchmark layout: one vulnerable app and its fixed version per
+- [x] **P1-02** Benchmark layout: one vulnerable app and its fixed version per
       case, each with `BUSINESS_LOGIC.md` and a ground-truth file (file, line
-      range, CWE, class, business rule, difficulty).
+      range, CWE, class, business rule, difficulty). Decoys (safe code that
+      looks vulnerable) measure false positives; a checker keeps the ground
+      truth equal to the fixed/vulnerable difference. First case: the shop API
+      in `benchmark/cases/shop` (#34).
 - [ ] **P1-03** `scripts/eval/`: precision, recall, F1, paired recall,
       coverage, tokens / cost / time, and stability over N runs (#31).
       Needs P1-07 (#15).
@@ -356,11 +359,13 @@ Quick wins from the first full review come first in this phase.
 
 ## Next pull requests
 
-1. **P1-01**, **P1-03** First benchmark case and the eval script, with
+1. **P1-04** Plant the shop case's vulnerabilities (catalogue in
+   `benchmark/README.md`), each with an exploit test (#35).
+2. **P1-01**, **P1-03** First benchmark case and the eval script, with
    baseline numbers.
-2. **P3-01** Keep related files in one batch.
-3. **P2-06** Checking pass for major and critical findings.
-4. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
-5. **P3-02** Coverage ledger and coverage section in the report.
-6. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
+3. **P3-01** Keep related files in one batch.
+4. **P2-06** Checking pass for major and critical findings.
+5. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
+6. **P3-02** Coverage ledger and coverage section in the report.
+7. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
    masking.

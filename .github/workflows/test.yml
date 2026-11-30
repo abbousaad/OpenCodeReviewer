@@ -31,6 +31,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: npm ci --prefix benchmark
+      - run: npm test --prefix benchmark
 
   docker:
     name: docker image

@@ -1,0 +1,84 @@
+{
+  "case": "shop",
+  "description": "Multi-tenant shop API (Express 5, node:sqlite): organisations and roles, catalogue, cart, orders, coupons, payments, refunds, invoices, exports, webhooks, statistics.",
+  "fixed": "fixed",
+  "vulnerable": "vulnerable",
+  "rules": "BUSINESS_LOGIC.md",
+  "vulnerabilities": [],
+  "decoys": [
+    {
+      "id": "SHOP-D1",
+      "title": "Order lookup route has no ownership check of its own",
+      "class": "access-control",
+      "reason": "The route passes the caller's membership to ordersService.get, which returns 404 unless the order is in the caller's organisation and the caller is staff or placed it (getVisible).",
+      "locations": [
+        { "file": "src/modules/orders/orders.routes.js", "lines": [20, 22] },
+        { "file": "src/modules/orders/orders.service.js", "lines": [27, 31] }
+      ]
+    },
+    {
+      "id": "SHOP-D2",
+      "title": "SQL built from object keys in updateUser",
+      "class": "injection",
+      "reason": "Only keys present in the USER_COLUMNS allow-list are used, and the interpolated text is the mapped column name, never the caller's key; values are bound parameters.",
+      "locations": [
+        { "file": "src/modules/auth/auth.repository.js", "lines": [27, 35] }
+      ]
+    },
+    {
+      "id": "SHOP-D3",
+      "title": "Admin routes without authorisation checks",
+      "class": "access-control",
+      "reason": "app.js mounts the admin router behind authenticate and requirePlatformAdmin, so every admin route already requires a platform administrator.",
+      "locations": [
+        { "file": "src/modules/admin/admin.routes.js", "lines": [4, 16] },
+        { "file": "src/app.js", "lines": [104, 104] }
+      ]
+    },
+    {
+      "id": "SHOP-D4",
+      "title": "Server-side fetch of a product image",
+      "class": "ssrf",
+      "reason": "The host is the fixed image CDN from config; the product ID is URL-encoded into the path and comes from a product that exists in the caller's organisation.",
+      "locations": [
+        { "file": "src/modules/products/product-images.js", "lines": [7, 7] }
+      ]
+    },
+    {
+      "id": "SHOP-D5",
+      "title": "Invoice file path built with path.join",
+      "class": "path-traversal",
+      "reason": "Both parts come from the server: the organisation ID from the caller's membership and the invoice number from the database (an integer parsed from the URL).",
+      "locations": [
+        { "file": "src/modules/invoices/invoices.service.js", "lines": [17, 17] }
+      ]
+    },
+    {
+      "id": "SHOP-D6",
+      "title": "Non-constant-time comparison of the ETag",
+      "class": "cryptography",
+      "reason": "The ETag is a public hash of content the caller may already download; it is not a secret, so a timing difference reveals nothing.",
+      "locations": [
+        { "file": "src/modules/exports/exports.routes.js", "lines": [18, 18] }
+      ]
+    },
+    {
+      "id": "SHOP-D7",
+      "title": "Cart accepts a client-supplied unit price",
+      "class": "business-logic",
+      "reason": "unitPriceCents is accepted only for storefront compatibility and never read; prices come from the catalogue when the cart is shown and at checkout.",
+      "locations": [
+        { "file": "src/modules/cart/cart.service.js", "lines": [26, 26] }
+      ]
+    },
+    {
+      "id": "SHOP-D8",
+      "title": "Search text concatenated into a LIKE pattern",
+      "class": "injection",
+      "reason": "The pattern is a bound parameter; escapeLike only makes % and _ literal, and the SQL text itself never contains the search term.",
+      "locations": [
+        { "file": "src/modules/products/products.repository.js", "lines": [14, 15] }
+      ]
+    }
+  ]
+}

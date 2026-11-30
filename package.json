@@ -14,6 +14,7 @@
     "test": "node --test scripts/test.js",
     "ci": "node src/cli.js ci",
     "scan": "node src/cli.js scan",
+    "benchmark": "npm test --prefix benchmark",
     "smoke": "node scripts/smoke.js"
   },
   "dependencies": {
