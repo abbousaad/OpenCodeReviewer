@@ -1394,7 +1394,7 @@ test('localImports returns resolved paths and is empty for non-JS files', () => 
   assert.deepEqual(localImports('src/q.sql', "-- import './app'", files), []);
 });
 
-const f = (path, content = '') => ({ path, content });
+const f = (p, content = '') => ({ path: p, content });
 
 test('groupRelatedFiles clusters files connected across folders', () => {
   const groups = groupRelatedFiles([
@@ -1415,9 +1415,32 @@ test('groupRelatedFiles handles a cycle and is deterministic', () => {
   assert.deepEqual(groupRelatedFiles(input), once); // stable
 });
 
+test('groupRelatedFiles output is independent of input order', () => {
+  const input = [
+    f('src/app.js', "import './modules/auth/auth.routes.js';"),
+    f('src/modules/auth/auth.routes.js', "import './auth.service.js';"),
+    f('src/modules/auth/auth.service.js', ''),
+    f('src/lonely.js', ''),
+    f('docs/readme.md', ''),
+    f('a.js', "import './b.js';"),
+    f('b.js', "import './a.js';"),
+  ];
+  const paths = (gs) => gs.map((g) => g.map((x) => x.path));
+  const expected = paths(groupRelatedFiles(input));
+  assert.deepEqual(paths(groupRelatedFiles([...input].reverse())), expected);
+  const rotated = [...input.slice(3), ...input.slice(0, 3)];
+  assert.deepEqual(paths(groupRelatedFiles(rotated)), expected);
+});
+
 test('groupRelatedFiles groups non-JS singletons by folder', () => {
   const groups = groupRelatedFiles([f('b/schema.sql'), f('a/two.js'), f('a/one.js')]);
   assert.deepEqual(groups.map((g) => g[0].path), ['a/one.js', 'a/two.js', 'b/schema.sql']);
+});
+
+test('groupRelatedFiles orders singletons by (dirname, basename), not full path', () => {
+  // Plain full-path sort would put 'a-x/c.js' first ('-' 0x2D < '/' 0x2F).
+  const groups = groupRelatedFiles([f('a-x/c.js'), f('a/b.js')]);
+  assert.deepEqual(groups.map((g) => g[0].path), ['a/b.js', 'a-x/c.js']);
 });
 
 async function fixtureRepo(t, tree) { // tree: { 'relpath': 'content' }
@@ -1439,6 +1462,38 @@ test('related files across folders share a batch', async (t) => {
   });
   const { batches } = await buildBatches(root, loadConfig({ repoRoot: root }));
   assert.equal(batchOf(batches, 'src/app.js'), batchOf(batches, 'src/modules/auth/auth.routes.js'));
+});
+
+test('import-related files stay together even when an unrelated file sorts between them', async (t) => {
+  const root = await fixtureRepo(t, {
+    'src/app.js': "import './z/widget.js';\n",
+    'src/m-middle.js': 'export const m = 1;\n',
+    'src/z/widget.js': 'export const w = 1;\n',
+  });
+  const config = { ...loadConfig({ repoRoot: root }), batch: { maxFiles: 2, maxBytes: 48000 } };
+  const { batches } = await buildBatches(root, config);
+  // Alphabetical packing would give [app, m-middle] [widget]; clustering gives [app, widget] [m-middle].
+  const b = batchOf(batches, 'src/app.js');
+  assert.equal(b, batchOf(batches, 'src/z/widget.js'));
+  assert.notEqual(batchOf(batches, 'src/m-middle.js'), b);
+});
+
+test('a cluster that fits an empty batch but not the current one starts a fresh batch intact', async (t) => {
+  const pad = (head, n) => head + 'x'.repeat(n - Buffer.byteLength(head));
+  const root = await fixtureRepo(t, {
+    'a1.js': pad("import './a2.js';\n", 200), // cluster A: 200 + 200 = 400 bytes
+    'a2.js': pad('', 200),
+    'b1.js': pad("import './b2.js';\n", 400), // cluster B: 400 + 400 = 800 bytes
+    'b2.js': pad('', 400),
+  });
+  // maxBytes 1000: A (400) + B (800) = 1200 > 1000, but B alone (800) fits an empty batch.
+  const config = { ...loadConfig({ repoRoot: root }), batch: { maxFiles: 6, maxBytes: 1000 } };
+  const { batches } = await buildBatches(root, config);
+  const bb = batchOf(batches, 'b1.js');
+  assert.equal(bb, batchOf(batches, 'b2.js'));
+  assert.notEqual(bb, batchOf(batches, 'a1.js'));
+  assert.deepEqual(batches[bb].files.map((x) => x.path), ['b1.js', 'b2.js']);
+  assert.equal(batchOf(batches, 'a1.js'), batchOf(batches, 'a2.js'));
 });
 
 test('a cluster larger than a batch spans consecutive batches, unmixed', async (t) => {
@@ -1472,4 +1527,8 @@ test('buildBatches is deterministic and lists every file once', async (t) => {
   assert.deepEqual(first.files, second.files);
   assert.deepEqual(first.batches.map((b) => b.files.map((f) => f.path)), second.batches.map((b) => b.files.map((f) => f.path)));
   assert.deepEqual([...first.files].sort(), ['a.js', 'b.js', 'c/d.js', 'c/e.sql']);
+  // files is the de-duplicated paths in first-appearance order across batches (cluster, then singletons by dir/base).
+  const appearance = [...new Set(first.batches.flatMap((b) => b.files.map((x) => x.path)))];
+  assert.deepEqual(first.files, appearance);
+  assert.deepEqual(first.files, ['a.js', 'b.js', 'c/d.js', 'c/e.sql']);
 });
