@@ -1672,3 +1672,20 @@ emit('text', { text: JSON.stringify({ findings: [
   assert.throws(() => readFileSync(leak), { code: 'ENOENT' }); // blind: ground truth never reached the model
   assert.equal(JSON.stringify(results).includes('sk-eval-secret'), false); // key never serialized
 });
+
+// --- P1-03 eval: GUI scoreboard endpoint (Task 5) ---
+test('benchmark endpoint serves results and an empty state', { timeout: 20000 }, async (t) => {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), 'evaldata-'));
+  const resultsDir = mkdtempSync(path.join(os.tmpdir(), 'evalres-'));
+  t.after(() => { rmSync(dataDir, { recursive: true, force: true }); rmSync(resultsDir, { recursive: true, force: true }); });
+  const { base } = await startDashboard(t, { DATA_DIR: dataDir, REVIEW_PASSWORD: 'test-password', EVAL_RESULTS_DIR: resultsDir });
+  const headers = { authorization: 'Basic ' + Buffer.from('ocr-admin:test-password').toString('base64') };
+
+  const empty = await fetch(`${base}/api/benchmark`, { headers });
+  assert.equal(empty.status, 200);
+  assert.equal((await empty.json()).results, null);      // no results file yet → empty state, not 500
+  writeFileSync(path.join(resultsDir, 'latest.json'), JSON.stringify({ case: 'shop', aggregate: { recall: { mean: 0.5 } } }));
+  const filled = await (await fetch(`${base}/api/benchmark`, { headers })).json();
+  assert.equal(filled.results.aggregate.recall.mean, 0.5);
+  assert.equal((await fetch(`${base}/benchmark`, { headers })).status, 200);
+});
