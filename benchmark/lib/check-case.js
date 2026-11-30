@@ -117,6 +117,8 @@ export function checkCase(caseDir) {
       continue;
     }
     if (!vuln.cwe) problems.push(`${vuln.id}: cwe is missing`);
+    if (vuln.proof && !existsSync(path.join(caseDir, vuln.proof))) problems.push(`${vuln.id}: proof ${vuln.proof} does not exist`);
+    if (!vuln.proof && !vuln.noProof) problems.push(`${vuln.id}: give a proof (exploit file) or say why not in noProof`);
     if (!(vuln.locations ?? []).length) problems.push(`${vuln.id}: needs at least one location`);
     for (const loc of vuln.locations ?? []) checkLocation(vuln, loc, vulnerableDir);
     const onChange = (vuln.locations ?? []).some((loc) => (changes.get(loc.file) ?? []).some((r) => overlaps(r, loc.lines ?? [0, 0])));
@@ -130,14 +132,20 @@ export function checkCase(caseDir) {
     }
   }
 
+  // Decoy `lines` are in the vulnerable version; `fixedLines` (default: the
+  // same) in the fixed one, for when code above the decoy changed.
   for (const decoy of decoys) {
     if (!decoy.reason) problems.push(`${decoy.id}: reason is missing`);
     if (!(decoy.locations ?? []).length) problems.push(`${decoy.id}: needs at least one location`);
     for (const loc of decoy.locations ?? []) {
+      const fixedLoc = { file: loc.file, lines: loc.fixedLines ?? loc.lines };
+      const before = problems.length;
       checkLocation(decoy, loc, vulnerableDir);
-      checkLocation(decoy, loc, fixedDir);
-      if ((changes.get(loc.file) ?? []).some((r) => overlaps(r, loc.lines ?? [0, 0]))) {
-        problems.push(`${decoy.id}: ${loc.file} lines ${loc.lines} change between versions; a decoy must be identical in both`);
+      checkLocation(decoy, fixedLoc, fixedDir);
+      if (problems.length > before) continue;
+      const text = (dir, [start, end]) => readLines(path.join(dir, loc.file)).slice(start - 1, end).join('\n');
+      if ((changes.get(loc.file) ?? []).some((r) => overlaps(r, loc.lines)) || text(vulnerableDir, loc.lines) !== text(fixedDir, fixedLoc.lines)) {
+        problems.push(`${decoy.id}: ${loc.file} lines ${loc.lines} differ between versions; a decoy must be identical in both`);
       }
     }
   }

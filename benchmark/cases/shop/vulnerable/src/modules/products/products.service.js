@@ -36,7 +36,7 @@ export function createProductsService({ products }) {
     search(membership, query) {
       const q = query.q === undefined ? '' : requireString(query.q, 'q', { min: 0, max: 100 });
       return products.search({
-        orgId: membership.orgId,
+        orgId: typeof query.orgId === 'string' ? query.orgId : membership.orgId,
         q,
         sort: query.sort,
         direction: query.direction,

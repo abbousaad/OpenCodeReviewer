@@ -7,7 +7,7 @@ export function createStatsService({ orders, cache, now = Date.now }) {
   return {
     summary(membership, range = '30d') {
       if (!Object.hasOwn(RANGES, range)) throw badRequest(`range must be one of ${Object.keys(RANGES).join(', ')}`);
-      const key = `stats:${membership.orgId}:${range}`;
+      const key = `stats:${range}`;
       const cached = cache.get(key);
       if (cached) return cached;
       const since = new Date(now() - RANGES[range] * DAY_MS).toISOString();

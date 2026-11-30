@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { hmacSha256, safeEqual } from '../../lib/crypto.js';
+import { hmacSha256 } from '../../lib/crypto.js';
 import { unauthorized } from '../../lib/errors.js';
 
 /**
@@ -12,7 +12,7 @@ export function createPaymentsRoutes({ config, ordersService }) {
   router.post('/callback', (req, res) => {
     const signature = req.get('x-signature') || '';
     const expected = hmacSha256(config.paymentWebhookSecret, req.rawBody ?? '');
-    if (!safeEqual(signature, expected)) throw unauthorized('Invalid signature');
+    if (signature !== expected) throw unauthorized('Invalid signature');
     ordersService.handlePaymentEvent(req.body);
     res.status(204).end();
   });

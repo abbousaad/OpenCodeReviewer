@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { requirePermission } from '../../middleware/permissions.js';
+import { canTransition } from './order-states.js';
 
 /** /orgs/:orgId/orders */
-export function createOrdersRoutes({ ordersService }) {
+export function createOrdersRoutes({ ordersService, orders, products }) {
   const router = Router({ mergeParams: true });
 
   router.get('/', (req, res) => {
@@ -14,7 +15,15 @@ export function createOrdersRoutes({ ordersService }) {
   });
 
   router.post('/bulk-cancel', (req, res) => {
-    res.json({ results: ordersService.cancelMany(req.membership, req.body) });
+    const ids = Array.isArray(req.body?.orderIds) ? req.body.orderIds.slice(0, 100) : [];
+    const results = ids.map((id) => {
+      const order = orders.findById(String(id));
+      if (!order || !canTransition(order.status, 'cancelled')) return { id, error: 'Order not found' };
+      orders.transition(order.id, order.status, 'cancelled');
+      for (const item of orders.items(order.id)) products.returnStock(item.product_id, item.quantity);
+      return { id, order: ordersService.publicOrder(orders.findById(order.id)) };
+    });
+    res.json({ results });
   });
 
   router.get('/:orderId', (req, res) => {

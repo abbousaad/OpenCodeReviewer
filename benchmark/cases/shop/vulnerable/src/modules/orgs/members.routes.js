@@ -13,7 +13,7 @@ export function createMembersRoutes({ orgsService }) {
     res.status(201).json({ member: orgsService.addMember(req.membership, req.body) });
   });
 
-  router.patch('/:userId/role', requirePermission('roles.change'), (req, res) => {
+  router.patch('/:userId/role', (req, res) => {
     res.json({ member: orgsService.changeRole(req.membership, req.params.userId, req.body) });
   });
 

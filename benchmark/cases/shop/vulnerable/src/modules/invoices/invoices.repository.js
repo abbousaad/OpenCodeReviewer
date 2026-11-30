@@ -7,7 +7,7 @@ export function createInvoicesRepository(db) {
       return db.prepare('SELECT * FROM invoices WHERE number = ?').get(lastInsertRowid);
     },
     findByNumber(orgId, number) {
-      return db.prepare('SELECT * FROM invoices WHERE org_id = ? AND number = ?').get(orgId, number);
+      return db.prepare('SELECT * FROM invoices WHERE number = ?').get(number);
     },
     list(orgId, userId) {
       return userId

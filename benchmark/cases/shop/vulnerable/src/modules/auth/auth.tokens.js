@@ -26,9 +26,7 @@ export function createTokenService({ config, users }) {
   return {
     issue,
     verifyAccess(token) {
-      const payload = verify(token);
-      if (payload.typ !== 'access') throw unauthorized('Invalid or expired token');
-      return payload;
+      return verify(token);
     },
     /** Exchange a refresh token for a new pair; the old refresh token stops working. */
     rotate(token) {
