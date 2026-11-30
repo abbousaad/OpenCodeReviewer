@@ -9,9 +9,11 @@ import { splitLines } from './chunk.js';
  * into size-bounded batches for standalone full-codebase review.
  * Files over the byte limit are split into line ranges. Lines longer than the
  * limit are clipped and listed in `truncated`.
+ * `subdir` (relative, with forward slashes) limits the review to one folder;
+ * paths stay relative to `repoRoot`.
  * Returns { files, batches, truncated } where batch = { label, files: [{ path, content }] }.
  */
-export async function buildBatches(repoRoot, config) {
+export async function buildBatches(repoRoot, config, { subdir = '' } = {}) {
   const match = buildMatcher({ include: config.include, exclude: config.exclude });
 
   const all = await fg(config.include, {
@@ -39,7 +41,8 @@ export async function buildBatches(repoRoot, config) {
     current = { files: [], bytes: 0 };
   };
 
-  for (const rel of all.filter(match).sort()) {
+  const inScope = (rel) => !subdir || rel.startsWith(`${subdir}/`);
+  for (const rel of all.filter((rel) => inScope(rel) && match(rel)).sort()) {
     let content;
     try {
       const abs = resolveWithin(repoRoot, path.join(repoRoot, rel));
