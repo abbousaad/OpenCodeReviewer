@@ -54,7 +54,18 @@ app.get('/api/benchmark', (req, res) => {
     results = JSON.parse(fs.readFileSync(path.join(dir, 'latest.json'), 'utf8'));
   } catch { /* no results yet → empty state */ }
   try {
-    history = fs.readdirSync(dir).filter((name) => name.endsWith('.json') && name !== 'latest.json').sort();
+    history = fs.readdirSync(dir)
+      .filter((name) => name.endsWith('.json') && name !== 'latest.json')
+      .sort()
+      .map((name) => {
+        // Expose each run's headline metrics so the page can draw a trend.
+        try {
+          const a = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')).aggregate || {};
+          return { name, recall: a.recall?.mean ?? null, precision: a.precision?.mean ?? null };
+        } catch {
+          return { name, recall: null, precision: null };
+        }
+      });
   } catch { /* no results dir yet */ }
   res.json({ results, history });
 });

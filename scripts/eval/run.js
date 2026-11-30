@@ -70,8 +70,17 @@ export async function runEval({ caseDir, runs = 1, config, window = DEFAULT_WIND
   return results;
 }
 
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  // Invalid numbers would silently corrupt scores (NaN window matches everything,
+  // runs < 1 yields empty aggregates), so reject them before any scanning.
+  if (!Number.isInteger(args.runs) || args.runs < 1) fail('--runs must be a positive integer');
+  if (!Number.isFinite(args.window) || args.window < 0) fail('--window must be a non-negative number');
   const caseDir = args.caseDir
     ? path.resolve(args.caseDir)
     : path.join(ROOT, 'benchmark', 'cases', args.caseName || 'shop');

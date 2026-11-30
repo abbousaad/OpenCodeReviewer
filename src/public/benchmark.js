@@ -65,7 +65,11 @@ function render(data) {
   const history = data.history || [];
   $('history-count').textContent = `${history.length}`;
   $('history').innerHTML = history.length
-    ? history.slice().reverse().map((n) => `<li><code>${escapeHtml(n)}</code></li>`).join('')
+    ? history.slice().reverse().map((h) => `<li>
+        <code>${escapeHtml(h.name)}</code>
+        <span class="chip ok">recall ${pct(h.recall)}</span>
+        <span class="chip">precision ${pct(h.precision)}</span>
+      </li>`).join('')
     : '<li class="faint">None.</li>';
 }
 

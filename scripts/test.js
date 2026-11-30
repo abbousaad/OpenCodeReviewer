@@ -1689,3 +1689,32 @@ test('benchmark endpoint serves results and an empty state', { timeout: 20000 },
   assert.equal(filled.results.aggregate.recall.mean, 0.5);
   assert.equal((await fetch(`${base}/benchmark`, { headers })).status, 200);
 });
+
+// --- P1-03 eval: fix pass — CLI arg validation ---
+test('eval run.js rejects invalid numeric args before scanning', () => {
+  const runCli = (...a) => spawnSync(process.execPath, ['scripts/eval/run.js', ...a], { encoding: 'utf8', timeout: 10000 });
+  const badRuns = runCli('--runs', '0');
+  assert.notEqual(badRuns.status, 0);
+  assert.match(badRuns.stderr, /runs/i);
+  const badWindow = runCli('--window', 'foo');
+  assert.notEqual(badWindow.status, 0);
+  assert.match(badWindow.stderr, /window/i);
+});
+
+// --- P1-03 eval: fix pass — history exposes metrics for the trend ---
+test('benchmark endpoint exposes recall/precision per history entry', { timeout: 20000 }, async (t) => {
+  const dataDir = mkdtempSync(path.join(os.tmpdir(), 'evaldata-'));
+  const resultsDir = mkdtempSync(path.join(os.tmpdir(), 'evalres-'));
+  t.after(() => { rmSync(dataDir, { recursive: true, force: true }); rmSync(resultsDir, { recursive: true, force: true }); });
+  const agg = (r, p) => JSON.stringify({ case: 'shop', aggregate: { recall: { mean: r }, precision: { mean: p } } });
+  writeFileSync(path.join(resultsDir, '2026-01-01.json'), agg(0.4, 0.9));
+  writeFileSync(path.join(resultsDir, '2026-02-01.json'), agg(0.6, 0.8));
+  writeFileSync(path.join(resultsDir, 'latest.json'), agg(0.6, 0.8));
+  const { base } = await startDashboard(t, { DATA_DIR: dataDir, REVIEW_PASSWORD: 'test-password', EVAL_RESULTS_DIR: resultsDir });
+  const headers = { authorization: 'Basic ' + Buffer.from('ocr-admin:test-password').toString('base64') };
+  const { history } = await (await fetch(`${base}/api/benchmark`, { headers })).json();
+  assert.equal(history.length, 2);                       // latest.json excluded
+  const jan = history.find((h) => h.name === '2026-01-01.json');
+  assert.equal(jan.recall, 0.4);
+  assert.equal(jan.precision, 0.9);
+});
