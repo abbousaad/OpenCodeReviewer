@@ -1,0 +1,17 @@
+{
+  "name": "opencodereviewer-benchmark",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark cases for OpenCodeReviewer: intentionally vulnerable apps, their fixed versions and ground truth.",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "check": "node lib/check-case.js cases/*"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "jsonwebtoken": "9.0.3"
+  }
+}
