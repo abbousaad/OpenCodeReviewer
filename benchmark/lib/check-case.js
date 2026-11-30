@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url';
 const SKIP_DIRS = new Set(['node_modules', '.git']);
 const HINTS = /\b(vuln\w*|insecure|exploit\w*|CWE-\d+|OWASP|SHOP-[A-Z]?\d+|decoy|planted|backdoor)\b/i;
 const CLASSES = new Set(['access-control', 'authentication', 'business-logic', 'injection', 'ssrf', 'deserialization',
-  'prototype-pollution', 'path-traversal', 'race-condition', 'cryptography', 'information-disclosure', 'chain']);
+  'prototype-pollution', 'path-traversal', 'race-condition', 'cryptography', 'information-disclosure', 'xss', 'redos',
+  'rce', 'file-upload', 'xxe', 'chain']);
 const DIFFICULTIES = new Set(['basic', 'intermediate', 'advanced']);
 
 function listFiles(root, dir = '') {

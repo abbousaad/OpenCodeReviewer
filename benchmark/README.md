@@ -141,6 +141,21 @@ that succeeds on `vulnerable/` and fails on `fixed/`.
 | SHOP-19 | basic | business-logic | Cart quantity only has to be a non-zero integer: negative quantities lower the order total. | R7 | 20 |
 | SHOP-20 | intermediate | business-logic | Shipping only refuses cancelled orders instead of requiring `paid`: unpaid orders ship. | R9 | 841 |
 
+### Second batch (after the first 20)
+
+Requested additions. Each needs a new surface in the app, added to both
+versions first, then planted like the others.
+
+| ID | Class | Where it would live | What goes wrong | CWE |
+| --- | --- | --- | --- | --- |
+| SHOP-21 | xss | New server-rendered public storefront page | Product description rendered without escaping: stored XSS for every visitor. | 79 |
+| SHOP-22 | xss | New HTML invoice view | Customer name inserted into the page through a template helper that skips escaping. | 79 |
+| SHOP-23 | redos | Coupon code or tracking number validation | A regex with nested quantifiers (`^([A-Z0-9]+-?)+$`) backtracks catastrophically on a crafted string and blocks the event loop. | 1333 |
+| SHOP-24 | rce | New invoice PDF generation that calls an external converter | The organisation name goes into a shell command line (`exec`) instead of an argument list (`execFile`). | 78 |
+| SHOP-25 | file-upload | New product image upload | Type checked from the file name extension or the client's `Content-Type` only: an `.svg`/`.html` file is served from the app's origin (chains with XSS); the stored name keeps `../`. | 434, 22 |
+| SHOP-26 | deserialization | New "remember me" cookie | Cookie decoded with a serializer that revives functions (`node-serialize` style): code runs on decode. | 502 |
+| XXE | xxe | Second case, Python (FastAPI + lxml): supplier XML feed import | Parser created with `resolve_entities=True` / `no_network=False`: external entities read local files or reach internal hosts. | 611 |
+
 ### Decoys
 
 Safe code that looks vulnerable, identical in both versions:
