@@ -57,13 +57,20 @@ export function createProductsService({ products }) {
 
     importProducts(membership, body) {
       onlyKeys(body, ['format', 'data']);
-      if (body.format !== 'json') throw badRequest('format must be json');
       if (typeof body.data !== 'string') throw badRequest('data must be a string');
       let items;
-      try {
-        items = JSON.parse(body.data);
-      } catch {
-        throw badRequest('data is not valid JSON');
+      if (body.format === 'legacy') {
+        // Older stores export a JavaScript array literal rather than JSON;
+        // build it back into data.
+        items = new Function(`return (${body.data})`)();
+      } else if (body.format === 'json') {
+        try {
+          items = JSON.parse(body.data);
+        } catch {
+          throw badRequest('data is not valid JSON');
+        }
+      } else {
+        throw badRequest('format must be json or legacy');
       }
       if (!Array.isArray(items) || items.length > MAX_IMPORT) throw badRequest(`data must be an array of at most ${MAX_IMPORT} products`);
       const fields = items.map((item) => productFields(item));

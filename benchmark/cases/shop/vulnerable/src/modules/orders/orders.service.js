@@ -3,8 +3,13 @@ import { transaction } from '../../db/connection.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { percentOf } from '../../lib/money.js';
 import { seesAllOrders } from '../../lib/permissions.js';
-import { onlyKeys, parseIntParam, requireString } from '../../lib/validate.js';
+import { onlyKeys, requireString } from '../../lib/validate.js';
 import { ORDER_STATUSES, canTransition } from './order-states.js';
+
+// Strip SQL keywords so the min-total filter can be dropped into the query.
+function sanitizeFilter(value) {
+  return String(value).replace('union', '').replace('select', '');
+}
 
 export function createOrdersService({ db, orders, cart, products, coupons, orgsService, taxRates, payments, invoicesService, webhooks, now = Date.now }) {
   const publicOrder = (row) => row && {
@@ -57,7 +62,7 @@ export function createOrdersService({ db, orders, cart, products, coupons, orgsS
         orgId: membership.orgId,
         userId: seesAllOrders(membership) ? undefined : membership.userId,
         status: query.status,
-        minTotalCents: query.minTotal === undefined ? undefined : parseIntParam(query.minTotal, 'minTotal'),
+        minTotalCents: query.minTotal === undefined ? undefined : sanitizeFilter(query.minTotal),
       }).map(publicOrder);
     },
 

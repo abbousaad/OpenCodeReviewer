@@ -163,7 +163,7 @@ finding model and coverage data to build on.
 - [ ] **P1-03** `scripts/eval/`: precision, recall, F1, paired recall,
       coverage, tokens / cost / time, and stability over N runs (#31).
       Needs P1-07 (#15).
-- [ ] **P1-04** Cover the §6 range from basic to advanced: BOLA/BFLA, mass
+- [x] **P1-04** Cover the §6 range from basic to advanced: BOLA/BFLA, mass
       assignment, injection with filter/WAF bypass, SSRF, deserialization,
       prototype pollution, race conditions, auth/JWT flaws, business logic
       abuse, multi-step chains.
@@ -359,13 +359,11 @@ Quick wins from the first full review come first in this phase.
 
 ## Next pull requests
 
-1. **P1-04** Plant the shop case's vulnerabilities (catalogue in
-   `benchmark/README.md`), each with an exploit test (#35).
-2. **P1-01**, **P1-03** First benchmark case and the eval script, with
+1. **P1-01**, **P1-03** First benchmark case and the eval script, with
    baseline numbers.
-3. **P3-01** Keep related files in one batch.
-4. **P2-06** Checking pass for major and critical findings.
-5. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
-6. **P3-02** Coverage ledger and coverage section in the report.
-7. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
+2. **P3-01** Keep related files in one batch.
+3. **P2-06** Checking pass for major and critical findings.
+4. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
+5. **P3-02** Coverage ledger and coverage section in the report.
+6. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
    masking.

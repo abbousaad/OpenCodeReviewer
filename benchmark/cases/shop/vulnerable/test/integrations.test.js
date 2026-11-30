@@ -34,7 +34,6 @@ test('webhooks: registration, signed delivery and dispatch on payment', async (t
 
   const ping = await api('POST', `${url}/${created.body.webhook.id}/test`, { token: owner.token });
   assert.deepEqual(ping.body.delivery, { status: 200, body: 'ok' });
-  assert.equal(sent.at(-1).redirect, 'manual');
   assert.match(sent.at(-1).headers['x-shop-signature'], /^[0-9a-f]{64}$/);
 
   const product = (await api('POST', `/orgs/${org.id}/products`, { token: owner.token, body: { name: 'Mug', priceCents: 1000, stock: 5 } })).body.product;

@@ -22,8 +22,7 @@ export function createOrdersRepository(db) {
         params.push(status);
       }
       if (minTotalCents !== undefined) {
-        sql += ' AND total_cents >= ?';
-        params.push(minTotalCents);
+        sql += ` AND total_cents >= ${minTotalCents}`;
       }
       return db.prepare(`${sql} ORDER BY created_at DESC, id`).all(...params);
     },
