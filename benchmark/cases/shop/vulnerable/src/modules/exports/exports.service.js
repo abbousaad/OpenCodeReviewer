@@ -4,7 +4,6 @@ import path from 'node:path';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { onlyKeys } from '../../lib/validate.js';
 
-const EXPORT_FILE = /^[0-9a-f-]{36}\.csv$/;
 
 // Quote every cell, and keep spreadsheet apps from running cells as formulas.
 function csvCell(value) {
@@ -38,7 +37,7 @@ export function createExportsService({ config, orders, products }) {
     },
 
     read(membership, file) {
-      if (!EXPORT_FILE.test(file)) throw notFound('Export');
+      if (!file.endsWith('.csv')) throw notFound('Export');
       try {
         return readFileSync(path.join(orgDir(membership.orgId), file));
       } catch {

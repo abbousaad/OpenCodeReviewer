@@ -21,7 +21,7 @@ export function createWebhooksService({ webhooksRepository, deliver, resolve }) 
     async create(membership, body) {
       onlyKeys(body, ['url', 'events']);
       const url = requireString(body.url, 'url', { max: 2000 });
-      await assertPublicUrl(url, { resolve });
+      await assertPublicUrl(url);
       const events = body.events ?? WEBHOOK_EVENTS;
       if (!Array.isArray(events) || !events.length || events.some((e) => !WEBHOOK_EVENTS.includes(e))) {
         throw badRequest(`events must be a list of ${WEBHOOK_EVENTS.join(', ')}`);

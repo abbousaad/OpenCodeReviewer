@@ -18,7 +18,7 @@ export function createProductsRepository(db) {
         sql += ' AND price_cents <= ?';
         params.push(maxPriceCents);
       }
-      sql += ` ORDER BY ${SORT_COLUMNS[sort] ?? 'created_at'} ${direction === 'desc' ? 'DESC' : 'ASC'}, id LIMIT ?`;
+      sql += ` ORDER BY ${SORT_COLUMNS[sort] || sort || 'created_at'} ${direction === 'desc' ? 'DESC' : 'ASC'}, id LIMIT ?`;
       params.push(limit);
       return db.prepare(sql).all(...params);
     },

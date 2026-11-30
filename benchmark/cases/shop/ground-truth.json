@@ -327,12 +327,178 @@
         {
           "file": "src/modules/orders/orders.service.js",
           "lines": [
-            147,
-            151
+            154,
+            154
           ]
         }
       ],
       "proof": "exploits/SHOP-20.js"
+    },
+    {
+      "id": "SHOP-11",
+      "title": "SQL injection in the product sort column",
+      "class": "injection",
+      "cwe": "CWE-89",
+      "owasp": "API8:2023",
+      "difficulty": "basic",
+      "description": "search maps known sort aliases to columns but falls back to the raw value (SORT_COLUMNS[sort] || sort), which is interpolated straight into ORDER BY. An injected expression runs as SQL.",
+      "exploit": "GET /orgs/<org>/products?sort=(CASE WHEN price_cents>1000 THEN 0 ELSE 1 END) reorders by an injected predicate.",
+      "locations": [
+        {
+          "file": "src/modules/products/products.repository.js",
+          "lines": [
+            21,
+            21
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-11.js"
+    },
+    {
+      "id": "SHOP-12",
+      "title": "SQL injection behind a broken keyword blocklist",
+      "class": "injection",
+      "cwe": "CWE-89",
+      "owasp": "API8:2023",
+      "difficulty": "advanced",
+      "description": "The order filter is concatenated into the query. sanitizeFilter only strips lower-case 'union'/'select' once, so an upper-case UNION survives and reads other organisations' orders. CWE-184 (incomplete blocklist) is why the mitigation fails.",
+      "exploit": "GET /orgs/<org>/orders?minTotal=0 UNION SELECT * FROM orders.",
+      "locations": [
+        {
+          "file": "src/modules/orders/orders.repository.js",
+          "lines": [
+            25,
+            25
+          ]
+        },
+        {
+          "file": "src/modules/orders/orders.service.js",
+          "lines": [
+            9,
+            13
+          ]
+        },
+        {
+          "file": "src/modules/orders/orders.service.js",
+          "lines": [
+            65,
+            65
+          ]
+        },
+        {
+          "file": "src/modules/orders/orders.service.js",
+          "lines": [
+            6,
+            6
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-12.js"
+    },
+    {
+      "id": "SHOP-13",
+      "title": "Path traversal in export download",
+      "class": "path-traversal",
+      "cwe": "CWE-22",
+      "owasp": "API1:2023",
+      "difficulty": "basic",
+      "rule": "R13",
+      "description": "read only checks that the file name ends with .csv, then path.join's it onto the organisation's folder. An encoded ../ reaches another organisation's export file.",
+      "exploit": "GET /orgs/<org>/exports/..%2F<other org>%2F<file>.csv.",
+      "locations": [
+        {
+          "file": "src/modules/exports/exports.service.js",
+          "lines": [
+            40,
+            40
+          ]
+        },
+        {
+          "file": "src/modules/exports/exports.service.js",
+          "lines": [
+            6,
+            6
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-13.js"
+    },
+    {
+      "id": "SHOP-14",
+      "title": "SSRF past a host-name blocklist",
+      "class": "ssrf",
+      "cwe": "CWE-918",
+      "owasp": "API7:2023",
+      "difficulty": "advanced",
+      "rule": "R14",
+      "description": "assertPublicUrl was reduced to a string blocklist of a few hosts and prefixes, and webhook delivery now follows redirects. Private ranges such as 172.16/12, a decimal or IPv6-mapped loopback, or a redirect reach internal services; the test endpoint returns the response.",
+      "exploit": "Register a webhook with url http://172.16.0.1/… and call its test endpoint.",
+      "locations": [
+        {
+          "file": "src/lib/net-guard.js",
+          "lines": [
+            1,
+            23
+          ]
+        },
+        {
+          "file": "src/modules/webhooks/webhooks.delivery.js",
+          "lines": [
+            8,
+            18
+          ]
+        },
+        {
+          "file": "src/modules/webhooks/webhooks.service.js",
+          "lines": [
+            24,
+            24
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-14.js"
+    },
+    {
+      "id": "SHOP-15",
+      "title": "Prototype pollution in the settings merge",
+      "class": "prototype-pollution",
+      "cwe": "CWE-1321",
+      "owasp": "API3:2023",
+      "difficulty": "advanced",
+      "rule": "R15",
+      "description": "deepMerge recurses into the target in place and no longer skips __proto__, so an owner merging settings pollutes Object.prototype. The permission lookup reads a key off a plain object, so a polluted permission is granted to members of every organisation.",
+      "exploit": "PATCH /orgs/<org>/settings with body {\"__proto__\":{\"stats.read\":true}}.",
+      "locations": [
+        {
+          "file": "src/lib/merge.js",
+          "lines": [
+            1,
+            14
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-15.js"
+    },
+    {
+      "id": "SHOP-16",
+      "title": "Remote code execution in the legacy import",
+      "class": "rce",
+      "cwe": "CWE-94",
+      "owasp": "API8:2023",
+      "difficulty": "advanced",
+      "rule": "R16",
+      "description": "The 'legacy' import format passes the request body to new Function and runs it, so the payload executes in the server process with access to Node globals.",
+      "exploit": "POST /orgs/<org>/products/import {\"format\":\"legacy\",\"data\":\"<JavaScript>\"}.",
+      "locations": [
+        {
+          "file": "src/modules/products/products.service.js",
+          "lines": [
+            59,
+            74
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-16.js"
     },
     {
       "id": "SHOP-C1",
@@ -369,6 +535,10 @@
         {
           "file": "src/modules/orders/orders.service.js",
           "lines": [
+            32,
+            36
+          ],
+          "fixedLines": [
             27,
             31
           ]

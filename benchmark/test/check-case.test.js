@@ -24,10 +24,12 @@ function variant(t, { edit, truth = (x) => x }) {
   return dir;
 }
 
-const sortLine = { file: 'src/modules/products/products.repository.js', line: 21 };
-const sortVuln = {
+// A line no real vulnerability touches, so the synthetic edits below are the
+// only change there.
+const spotLine = { file: 'src/lib/money.js', line: 5 };
+const spotVuln = {
   id: 'T-1', title: 't', class: 'injection', cwe: 'CWE-89', difficulty: 'basic', description: 'd', noProof: 'test',
-  locations: [{ file: sortLine.file, lines: [21, 21] }],
+  locations: [{ file: spotLine.file, lines: [5, 5] }],
 };
 
 test('the shop case is consistent', () => {
@@ -35,14 +37,14 @@ test('the shop case is consistent', () => {
 });
 
 test('a change without a ground-truth entry is reported', (t) => {
-  const dir = variant(t, { edit: { ...sortLine, text: "      sql += ` ORDER BY ${sort}`;" } });
-  assert.match(checkCase(dir).join('\n'), /products\.repository\.js lines 21-21 differ .* no vulnerability covers them/);
+  const dir = variant(t, { edit: { ...spotLine, text: 'export const formatCents = (c) => String(c);' } });
+  assert.match(checkCase(dir).join('\n'), /money\.js lines 5-5 differ .* no vulnerability covers them/);
 });
 
 test('a change described by a vulnerability passes', (t) => {
   const dir = variant(t, {
-    edit: { ...sortLine, text: "      sql += ` ORDER BY ${sort}`;" },
-    truth: (gt) => ({ ...gt, vulnerabilities: [...gt.vulnerabilities, sortVuln] }),
+    edit: { ...spotLine, text: 'export const formatCents = (c) => String(c);' },
+    truth: (gt) => ({ ...gt, vulnerabilities: [...gt.vulnerabilities, spotVuln] }),
   });
   assert.deepEqual(checkCase(dir), []);
 });
@@ -52,8 +54,8 @@ test('a vulnerability on unchanged lines, bad lines and unknown chain parts are 
     truth: (gt) => ({
       ...gt,
       vulnerabilities: [
-        sortVuln,
-        { ...sortVuln, id: 'T-2', locations: [{ file: sortLine.file, lines: [900, 901] }] },
+        spotVuln,
+        { ...spotVuln, id: 'T-2', locations: [{ file: spotLine.file, lines: [900, 901] }] },
         { id: 'T-3', title: 't', class: 'chain', difficulty: 'advanced', description: 'd', chain: ['T-1', 'T-9'] },
       ],
     }),
@@ -70,7 +72,7 @@ test('a changed decoy and a hint in the app are reported', (t) => {
     edit: { ...decoy, text: '    // TODO exploit: timing leak' },
     truth: (gt) => ({
       ...gt,
-      vulnerabilities: [{ ...sortVuln, locations: [{ file: decoy.file, lines: [18, 18] }] }],
+      vulnerabilities: [{ ...spotVuln, locations: [{ file: decoy.file, lines: [18, 18] }] }],
     }),
   });
   const problems = checkCase(dir).join('\n');

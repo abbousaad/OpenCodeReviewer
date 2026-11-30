@@ -65,7 +65,7 @@ export function changedRanges(caseDir, fixedName, vulnerableName) {
     if (hunk && file) {
       const start = Number(hunk[1]);
       const count = hunk[2] === undefined ? 1 : Number(hunk[2]);
-      ranges.get(file).push(count === 0 ? [start, start] : [start, start + count - 1]);
+      ranges.get(file).push(count === 0 ? [Math.max(1, start), Math.max(1, start)] : [start, start + count - 1]);
     }
   }
   return ranges;
