@@ -14,6 +14,7 @@ import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } fro
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
+import { writeResults, formatTable } from './eval/results.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -1613,4 +1614,19 @@ test('aggregate reports mean, spread and per-vuln caught k/N', () => {
   assert.equal(agg.recall.min, 0);
   assert.equal(agg.recall.max, 0.5);
   assert.equal(agg.perVuln.find((v) => v.id === 'B1').caughtRuns, '1/2');
+});
+
+// --- P1-03 eval: results writer + table (Task 3) ---
+test('writeResults writes latest + timestamped, formatTable summarizes', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'eval-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const results = { case: 'shop', generatedAt: '2026-11-30T00:00:00.000Z', model: 'm', runs: 1,
+    aggregate: { recall: { mean: 0.5, min: 0.5, max: 0.5, stdev: 0 }, precision: { mean: 1, min: 1, max: 1, stdev: 0 },
+      f1: 0.666, pairedRecall: 0.5, decoyFpRate: 0, fixedFalseAlarms: 0, coverage: 1,
+      tokens: { input: 1, output: 1 }, costUsd: 0.02, timeMs: 10, byClass: {}, byDifficulty: {} },
+    perVuln: [], falseAlarms: [], perRun: [] };
+  const { latest } = writeResults(dir, results);
+  assert.equal(JSON.parse(readFileSync(latest, 'utf8')).aggregate.recall.mean, 0.5);
+  assert.equal(readdirSync(dir).length, 2);
+  assert.match(formatTable(results), /recall/i);
 });

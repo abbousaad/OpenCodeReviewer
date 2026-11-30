@@ -1,0 +1,34 @@
+// Persist eval results (latest + timestamped history) and render a compact
+// stdout summary. Never reads process.env (no secret ever reaches output).
+// See docs/superpowers/specs/2026-11-30-eval-harness-design.md.
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+export function writeResults(outDir, results) {
+  fs.mkdirSync(outDir, { recursive: true });
+  const stamp = (results.generatedAt || new Date().toISOString()).replace(/[:.]/g, '-');
+  const latest = path.join(outDir, 'latest.json');
+  const history = path.join(outDir, `${stamp}.json`);
+  const json = `${JSON.stringify(results, null, 2)}\n`;
+  fs.writeFileSync(latest, json);
+  fs.writeFileSync(history, json);
+  return { latest, history };
+}
+
+const pct = (x) => `${(x * 100).toFixed(1)}%`;
+
+export function formatTable(results) {
+  const a = results.aggregate;
+  const lines = [
+    `Eval: ${results.case} — model ${results.model}, ${results.runs} run(s)`,
+    `  Recall:        ${pct(a.recall.mean)}  (min ${pct(a.recall.min)}, max ${pct(a.recall.max)}, sd ${a.recall.stdev.toFixed(3)})`,
+    `  Precision:     ${pct(a.precision.mean)}  (min ${pct(a.precision.min)}, max ${pct(a.precision.max)}, sd ${a.precision.stdev.toFixed(3)})`,
+    `  F1:            ${pct(a.f1)}`,
+    `  Paired recall: ${pct(a.pairedRecall)}`,
+    `  Decoy FP rate: ${pct(a.decoyFpRate)}   Fixed false alarms: ${a.fixedFalseAlarms}`,
+    `  Coverage:      ${pct(a.coverage)}`,
+    `  Cost:          $${a.costUsd.toFixed(4)}   Time: ${(a.timeMs / 1000).toFixed(1)}s   Tokens: ${a.tokens.input} in / ${a.tokens.output} out`,
+  ];
+  return lines.join('\n');
+}
