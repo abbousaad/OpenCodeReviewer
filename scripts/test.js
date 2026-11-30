@@ -12,6 +12,7 @@ import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { runUnits } from '../src/core/reviewer.js';
+import { matchReport } from './eval/match.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -1531,4 +1532,44 @@ test('buildBatches is deterministic and lists every file once', async (t) => {
   const appearance = [...new Set(first.batches.flatMap((b) => b.files.map((x) => x.path)))];
   assert.deepEqual(first.files, appearance);
   assert.deepEqual(first.files, ['a.js', 'b.js', 'c/d.js', 'c/e.sql']);
+});
+
+// --- P1-03 eval: deterministic matcher (Task 1) ---
+const GT = {
+  vulnerabilities: [
+    { id: 'B1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [10, 12] }] },
+    { id: 'B1b', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [14, 16] }] },
+    { id: 'B2', class: 'injection', difficulty: 'intermediate', locations: [{ file: 'b.js', lines: [5, 5] }] },
+    { id: 'C1', class: 'chain', chain: ['B1', 'B2'], locations: [{ file: 'a.js', lines: [10, 12] }] },
+  ],
+  decoys: [{ id: 'D1', locations: [{ file: 'a.js', lines: [30, 31], fixedLines: [28, 29] }] }],
+};
+const find = (file, line, over = {}) => ({ file, line, severity: 'major', category: 'security', message: 'x', suggestion: '', ...over });
+
+test('matchReport: only qualifying findings count', () => {
+  const m = matchReport([
+    find('a.js', 11),                              // hits B1
+    find('a.js', 11, { severity: 'minor' }),       // gate: severity
+    find('a.js', 11, { category: 'style' }),       // gate: category
+    find('a.js', null),                            // gate: null line
+  ], GT);
+  assert.deepEqual(m.caughtVulnIds, ['B1']);
+  assert.equal(m.qualifyingCount, 1);
+  assert.equal(m.hits, 1);
+});
+
+test('matchReport: window, nearest-vuln dedupe, false alarms', () => {
+  const m = matchReport([find('a.js', 12), find('a.js', 50), find('b.js', 7)], GT);
+  // line 12 is in range of both B1[10,12] and B1b[11,19]; nearest is B1 — counted once
+  assert.deepEqual(m.caughtVulnIds.sort(), ['B1', 'B2']);
+  assert.equal(m.hits, 2);
+  assert.equal(m.falseAlarms.length, 1);           // a.js:50 hits nothing
+  assert.equal(m.falseAlarms[0].decoy, null);
+});
+
+test('matchReport: decoy hit uses fixedLines on the fixed version', () => {
+  assert.deepEqual(matchReport([find('a.js', 30)], GT, { version: 'vulnerable' }).decoyHitIds, ['D1']);
+  assert.deepEqual(matchReport([find('a.js', 28)], GT, { version: 'fixed' }).decoyHitIds, ['D1']);
+  const m = matchReport([find('a.js', 30)], GT);
+  assert.equal(m.falseAlarms[0].decoy, 'D1');      // decoy hit is also a false alarm
 });
