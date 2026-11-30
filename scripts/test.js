@@ -1630,3 +1630,45 @@ test('writeResults writes latest + timestamped, formatTable summarizes', (t) => 
   assert.equal(readdirSync(dir).length, 2);
   assert.match(formatTable(results), /recall/i);
 });
+
+// --- P1-03 eval: harness orchestrator (Task 4) ---
+test('eval harness scores a case blind, deterministically, with no key', { timeout: 30000 }, async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'evalcase-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const caseDir = path.join(root, 'tiny');
+  for (const v of ['fixed', 'vulnerable']) {
+    mkdirSync(path.join(caseDir, v), { recursive: true });
+    writeFileSync(path.join(caseDir, v, 'a.js'), Array.from({ length: 10 }, (_, i) => `const l${i + 1} = ${i + 1};`).join('\n') + '\n');
+  }
+  writeFileSync(path.join(caseDir, 'ground-truth.json'), JSON.stringify({
+    case: 'tiny', fixed: 'fixed', vulnerable: 'vulnerable', rules: 'none',
+    vulnerabilities: [{ id: 'T1', title: 't', class: 'access-control', difficulty: 'basic', description: 'x', locations: [{ file: 'a.js', lines: [3, 3] }] }],
+    decoys: [{ id: 'TD1', title: 'd', locations: [{ file: 'a.js', lines: [8, 8] }] }],
+  }));
+  const bin = path.join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'opencode'), `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args[1] === '--help') { console.log('opencode run\\n  --standalone  Run privately'); process.exit(0); }
+const prompt = require('node:fs').readFileSync(0, 'utf8');
+if (/ground-truth/.test(prompt)) { require('node:fs').writeFileSync(process.env.LEAK_MARKER, 'leak'); }
+const emit = (type, part) => console.log(JSON.stringify({ type, part }));
+emit('step_finish', { id: 'a', reason: 'stop', cost: 0.001, tokens: { input: 50, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } });
+emit('text', { text: JSON.stringify({ findings: [
+  { file: 'a.js', line: 3, severity: 'major', category: 'security', message: 'bug', suggestion: '' },
+  { file: 'a.js', line: 8, severity: 'major', category: 'security', message: 'decoy', suggestion: '' },
+] }) });
+`, { mode: 0o755 });
+  const leak = path.join(root, 'leak');
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, LEAK_MARKER: leak, DEEPSEEK_API_KEY: 'sk-eval-secret-xyz' };
+  delete env.OC_MODEL; delete env.OPENCODE_CONFIG;
+  const run = spawnSync(process.execPath, ['scripts/eval/run.js', '--case-dir', caseDir, '--runs', '2', '--out', path.join(root, 'out')],
+    { env, encoding: 'utf8', timeout: 25000 });
+  assert.equal(run.status, 0, run.stderr);
+  const results = JSON.parse(readFileSync(path.join(root, 'out', 'latest.json'), 'utf8'));
+  assert.equal(results.aggregate.recall.mean, 1);           // T1 caught both runs
+  assert.equal(results.aggregate.recall.stdev, 0);          // deterministic
+  assert.ok(results.aggregate.fixedFalseAlarms >= 1);       // decoy flagged on fixed too
+  assert.throws(() => readFileSync(leak), { code: 'ENOENT' }); // blind: ground truth never reached the model
+  assert.equal(JSON.stringify(results).includes('sk-eval-secret'), false); // key never serialized
+});
