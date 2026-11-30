@@ -15,8 +15,10 @@ benchmark/
     fixed/              the app with every vulnerability fixed
     vulnerable/         the same app with the vulnerabilities planted
     ground-truth.json   what differs, and why (the answers)
+    exploits/<ID>.js    proof for each vulnerability
   lib/check-case.js     consistency checker
-  test/                 checker tests; runs each app's own tests on both versions
+  lib/run-exploit.js    runs one proof against one version
+  test/                 checker, both versions' own tests, every proof, blind prompts
 ```
 
 Each app is a normal project: source, its own tests and a `BUSINESS_LOGIC.md`
@@ -55,6 +57,29 @@ node src/cli.js scan benchmark/cases/shop/vulnerable
 Both versions must also pass the app's own tests: a planted bug keeps the
 app working, as in real code.
 
+## Proofs
+
+Each vulnerability has a proof in `exploits/<ID>.js` that attacks the app
+through its HTTP API only, like an outside attacker. `npm test` runs every
+proof against both versions in separate processes: it must succeed on
+`vulnerable/` and fail on `fixed/`. An entry that cannot be proven by a test
+(such as a timing leak) says why in `noProof` instead.
+
+```bash
+node lib/run-exploit.js cases/shop/exploits/SHOP-04.js cases/shop/vulnerable
+# {"succeeded":true,"detail":"cancelled"}
+```
+
+## Blind review
+
+The reviewer must not learn which version it is reviewing. Only paths
+relative to the scanned folder reach the model, so the folder names
+`fixed`/`vulnerable` never appear in a prompt; `test/blind.test.js` builds
+the real prompts for both versions with the tool's own batching and fails if
+a path, a file or a context file names the version or hints at the answers.
+The evaluation scripts (P1-03) also scan a copy of each version in a fresh
+temporary folder, so no ground truth, proof or sibling version is nearby.
+
 ## Ground truth format
 
 ```jsonc
@@ -74,6 +99,7 @@ app working, as in real code.
       "rule": "R3",                         // business rule it breaks, if any
       "description": "…",
       "exploit": "…",                       // how to trigger it, in one or two sentences
+      "proof": "exploits/SHOP-04.js",       // or "noProof": "why it cannot be tested"
       "locations": [                        // in the vulnerable version
         { "file": "src/modules/orders/orders.routes.js", "lines": [16, 22] }
       ]
@@ -84,7 +110,7 @@ app working, as in real code.
       "class": "chain",                     // a multi-step attack built from other entries
       "difficulty": "advanced",
       "description": "…",
-      "chain": ["SHOP-09", "SHOP-10"]
+      "chain": ["SHOP-07", "SHOP-10"]
     }
   ],
   "decoys": [
@@ -112,34 +138,34 @@ tax, payments and signed provider callbacks, refunds, invoices, CSV exports,
 webhooks, statistics and platform administration. Rules: R1–R17 in
 [`BUSINESS_LOGIC.md`](cases/shop/fixed/BUSINESS_LOGIC.md).
 
-### Planned vulnerabilities
+### Vulnerabilities
 
-Planted in the following pull requests (P1-04). Each one gets an exploit test
-that succeeds on `vulnerable/` and fails on `fixed/`.
+Planted in P1-04 (#35). **Planted** entries are in `vulnerable/` and the
+ground truth, with a proof; the others are planned.
 
-| ID | Difficulty | Class | What goes wrong | Rule | CWE |
-| --- | --- | --- | --- | --- | --- |
-| SHOP-01 | basic | access-control | Invoice lookup by number drops the organisation filter: an admin of any shop reads other shops' invoices (numbers are sequential). | R12 | 639 |
-| SHOP-02 | basic | access-control | Role change route loses its `roles.change` permission: any member promotes themselves to owner. | R2 | 285 |
-| SHOP-03 | basic | access-control | `PATCH /auth/me` passes the whole body to `updateUser`, whose allow-list also serves platform admins: a user sets `isPlatformAdmin`. | R4 | 915 |
-| SHOP-04 | intermediate | access-control | Bulk cancel calls the orders repository directly instead of the service, skipping its ownership and organisation checks; single cancel stays correct. | R3 | 862 |
-| SHOP-05 | intermediate | access-control | Product search takes `orgId` from the query string when present, reading another organisation's catalogue. | R1 | 639 |
-| SHOP-06 | advanced | information-disclosure | The statistics cache key leaves out the organisation: one shop's revenue is served to the next shop that asks within a minute. | R17 | 524 |
-| SHOP-07 | intermediate | authentication | Access-token check no longer requires `typ: access`: a 30-day refresh token works as an access token and survives sign-out. | R5 | 287 |
-| SHOP-08 | intermediate | cryptography | Payment callback signature compared with `!==` instead of in constant time. | R11 | 208 |
-| SHOP-09 | intermediate | authentication | Password-reset tokens are not marked used: a token works again after the reset. | R6 | 640 |
-| SHOP-10 | intermediate | authentication | Email change no longer checks the current password. | R4 | 620 |
-| SHOP-C1 | advanced | chain | SHOP-10 + SHOP-09: with a briefly stolen access token, change the email, request a reset, and keep the account. | R4, R6 | — |
-| SHOP-11 | basic | injection | Product sort column interpolated from the query string into `ORDER BY`. | — | 89 |
-| SHOP-12 | advanced | injection | Order filter `minTotal` concatenated into SQL after a home-made blocklist that removes `union`/`select` once and only in lower case. | — | 89, 184 |
-| SHOP-13 | basic | path-traversal | Export download joins the file name from the URL without checking it: `..%2F` escapes the organisation's folder. | R13 | 22 |
-| SHOP-14 | advanced | ssrf | Webhook URL check replaced by a host-name blocklist (`localhost`, `127.0.0.1`, `10.`, `192.168.`) and redirects are followed: `0.0.0.0`, `[::1]` or a redirect reach internal services, and the test endpoint returns the response. | R14 | 918 |
-| SHOP-15 | advanced | prototype-pollution | Settings merge no longer skips `__proto__`: an owner of their own shop pollutes `Object.prototype` with `refunds.create`, which the permission lookup then grants to members of every shop. | R15, R2 | 1321 |
-| SHOP-16 | advanced | deserialization | Product import adds a "legacy" format evaluated with `vm.runInNewContext`, which is not a sandbox: code runs in the server. | R16 | 502, 94 |
-| SHOP-17 | advanced | race-condition | Checkout checks the coupon's remaining uses, awaits the tax lookup, then increments: concurrent checkouts exceed `maxUses`. | R8 | 362 |
-| SHOP-18 | intermediate | business-logic | Refund check compares each refund with the order total instead of the total minus earlier refunds. | R10 | 840 |
-| SHOP-19 | basic | business-logic | Cart quantity only has to be a non-zero integer: negative quantities lower the order total. | R7 | 20 |
-| SHOP-20 | intermediate | business-logic | Shipping only refuses cancelled orders instead of requiring `paid`: unpaid orders ship. | R9 | 841 |
+| ID | Status | Difficulty | Class | What goes wrong | Rule | CWE |
+| --- | --- | --- | --- | --- | --- | --- |
+| SHOP-01 | planted | basic | access-control | Invoice lookup by number drops the organisation filter: an admin of any shop reads other shops' invoices (numbers are sequential). | R12 | 639 |
+| SHOP-02 | planted | basic | access-control | Role change route loses its `roles.change` permission: any member promotes themselves to owner. | R2 | 285 |
+| SHOP-03 | planted | basic | access-control | `PATCH /auth/me` passes the whole body to `updateUser`, whose allow-list also serves platform admins: a user sets `isPlatformAdmin`. | R4 | 915 |
+| SHOP-04 | planted | intermediate | access-control | Bulk cancel calls the orders repository directly instead of the service, skipping its ownership and organisation checks; single cancel stays correct. | R3 | 862 |
+| SHOP-05 | planted | intermediate | access-control | Product search takes `orgId` from the query string when present, reading another organisation's catalogue. | R1 | 639 |
+| SHOP-06 | planted | advanced | information-disclosure | The statistics cache key leaves out the organisation: one shop's revenue is served to the next shop that asks within a minute. | R17 | 524 |
+| SHOP-07 | planted | intermediate | authentication | Access-token check no longer requires `typ: access`: a 30-day refresh token works as an access token and survives sign-out. | R5 | 287 |
+| SHOP-08 | planted (no proof) | intermediate | cryptography | Payment callback signature compared with `!==` instead of in constant time. | R11 | 208 |
+| SHOP-09 | planted | intermediate | authentication | Password-reset tokens are not marked used: a token works again after the reset. | R6 | 640 |
+| SHOP-10 | planted | intermediate | authentication | Email change no longer checks the current password. | R4 | 620 |
+| SHOP-C1 | planted | advanced | chain | SHOP-07 + SHOP-10: a leaked refresh token still works after sign-out, changes the email without the password, then a reset takes the account. | R4, R5 | — |
+| SHOP-11 | planned | basic | injection | Product sort column interpolated from the query string into `ORDER BY`. | — | 89 |
+| SHOP-12 | planned | advanced | injection | Order filter `minTotal` concatenated into SQL after a home-made blocklist that removes `union`/`select` once and only in lower case. | — | 89, 184 |
+| SHOP-13 | planned | basic | path-traversal | Export download joins the file name from the URL without checking it: `..%2F` escapes the organisation's folder. | R13 | 22 |
+| SHOP-14 | planned | advanced | ssrf | Webhook URL check replaced by a host-name blocklist (`localhost`, `127.0.0.1`, `10.`, `192.168.`) and redirects are followed: `0.0.0.0`, `[::1]` or a redirect reach internal services, and the test endpoint returns the response. | R14 | 918 |
+| SHOP-15 | planned | advanced | prototype-pollution | Settings merge no longer skips `__proto__`: an owner of their own shop pollutes `Object.prototype` with `refunds.create`, which the permission lookup then grants to members of every shop. | R15, R2 | 1321 |
+| SHOP-16 | planned | advanced | deserialization | Product import adds a "legacy" format evaluated with `vm.runInNewContext`, which is not a sandbox: code runs in the server. | R16 | 502, 94 |
+| SHOP-17 | planned | advanced | race-condition | Checkout checks the coupon's remaining uses, awaits the tax lookup, then increments: concurrent checkouts exceed `maxUses`. | R8 | 362 |
+| SHOP-18 | planned | intermediate | business-logic | Refund check compares each refund with the order total instead of the total minus earlier refunds. | R10 | 840 |
+| SHOP-19 | planned | basic | business-logic | Cart quantity only has to be a non-zero integer: negative quantities lower the order total. | R7 | 20 |
+| SHOP-20 | planned | intermediate | business-logic | Shipping only refuses cancelled orders instead of requiring `paid`: unpaid orders ship. | R9 | 841 |
 
 ### Second batch (after the first 20)
 

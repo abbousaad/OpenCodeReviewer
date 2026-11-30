@@ -12,6 +12,7 @@ function variant(t, { edit, truth = (x) => x }) {
   const filter = (src) => !src.includes('node_modules');
   cpSync('cases/shop/fixed', path.join(dir, 'fixed'), { recursive: true, filter });
   cpSync('cases/shop/vulnerable', path.join(dir, 'vulnerable'), { recursive: true, filter });
+  cpSync('cases/shop/exploits', path.join(dir, 'exploits'), { recursive: true });
   const gt = JSON.parse(readFileSync('cases/shop/ground-truth.json', 'utf8'));
   writeFileSync(path.join(dir, 'ground-truth.json'), JSON.stringify(truth(gt)));
   if (edit) {
@@ -25,7 +26,7 @@ function variant(t, { edit, truth = (x) => x }) {
 
 const sortLine = { file: 'src/modules/products/products.repository.js', line: 21 };
 const sortVuln = {
-  id: 'T-1', title: 't', class: 'injection', cwe: 'CWE-89', difficulty: 'basic', description: 'd',
+  id: 'T-1', title: 't', class: 'injection', cwe: 'CWE-89', difficulty: 'basic', description: 'd', noProof: 'test',
   locations: [{ file: sortLine.file, lines: [21, 21] }],
 };
 
@@ -41,7 +42,7 @@ test('a change without a ground-truth entry is reported', (t) => {
 test('a change described by a vulnerability passes', (t) => {
   const dir = variant(t, {
     edit: { ...sortLine, text: "      sql += ` ORDER BY ${sort}`;" },
-    truth: (gt) => ({ ...gt, vulnerabilities: [sortVuln] }),
+    truth: (gt) => ({ ...gt, vulnerabilities: [...gt.vulnerabilities, sortVuln] }),
   });
   assert.deepEqual(checkCase(dir), []);
 });
@@ -73,6 +74,6 @@ test('a changed decoy and a hint in the app are reported', (t) => {
     }),
   });
   const problems = checkCase(dir).join('\n');
-  assert.match(problems, /SHOP-D6: .* a decoy must be identical in both/);
+  assert.match(problems, /SHOP-D6: .* differ between versions; a decoy must be identical in both/);
   assert.match(problems, /vulnerable\/src\/modules\/exports\/exports\.routes\.js:18 gives a hint/);
 });

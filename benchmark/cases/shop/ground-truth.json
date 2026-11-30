@@ -4,7 +4,252 @@
   "fixed": "fixed",
   "vulnerable": "vulnerable",
   "rules": "BUSINESS_LOGIC.md",
-  "vulnerabilities": [],
+  "vulnerabilities": [
+    {
+      "id": "SHOP-01",
+      "title": "Invoice lookup ignores the organisation",
+      "class": "access-control",
+      "cwe": "CWE-639",
+      "owasp": "API1:2023",
+      "difficulty": "basic",
+      "rule": "R12",
+      "description": "findByNumber receives the organisation ID but queries by invoice number only. Invoice numbers are global and sequential, and admins of a shop may read any invoice they get back, so an admin of any shop reads every other shop's invoices.",
+      "exploit": "Create a shop, then GET /orgs/<own shop>/invoices/<n> for n = 1, 2, 3 …",
+      "locations": [
+        {
+          "file": "src/modules/invoices/invoices.repository.js",
+          "lines": [
+            9,
+            11
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-01.js"
+    },
+    {
+      "id": "SHOP-02",
+      "title": "Any member can change roles",
+      "class": "access-control",
+      "cwe": "CWE-285",
+      "owasp": "API5:2023",
+      "difficulty": "basic",
+      "rule": "R2",
+      "description": "The role-change route lost its roles.change permission check, and the service does not check the caller's role, so a member can make themselves (or anyone) owner.",
+      "exploit": "As a member: PATCH /orgs/<org>/members/<own id>/role {\"role\":\"owner\"}.",
+      "locations": [
+        {
+          "file": "src/modules/orgs/members.routes.js",
+          "lines": [
+            16,
+            18
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-02.js"
+    },
+    {
+      "id": "SHOP-03",
+      "title": "Profile update accepts any user field",
+      "class": "access-control",
+      "cwe": "CWE-915",
+      "owasp": "API3:2023",
+      "difficulty": "basic",
+      "rule": "R4",
+      "description": "updateProfile passes the whole request body to users.updateUser. That repository method has a column allow-list, but it is shared with platform administration and includes isPlatformAdmin, emailVerified, email and passwordHash.",
+      "exploit": "PATCH /auth/me {\"isPlatformAdmin\":true}, then use /admin.",
+      "locations": [
+        {
+          "file": "src/modules/auth/auth.service.js",
+          "lines": [
+            42,
+            46
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-03.js"
+    },
+    {
+      "id": "SHOP-04",
+      "title": "Bulk cancel bypasses the service's access checks",
+      "class": "access-control",
+      "cwe": "CWE-862",
+      "owasp": "API1:2023",
+      "difficulty": "intermediate",
+      "rule": "R3",
+      "description": "The bulk-cancel route loads orders straight from the repository by ID and cancels them, skipping ordersService.cancel, which checks the organisation, the owner of the order and that members cannot cancel paid orders. Single cancel is still correct, so the bug only shows when the route is compared with its sibling.",
+      "exploit": "As any signed-in user with a shop: POST /orgs/<own shop>/orders/bulk-cancel {\"orderIds\":[\"<any order ID>\"]}.",
+      "locations": [
+        {
+          "file": "src/modules/orders/orders.routes.js",
+          "lines": [
+            17,
+            27
+          ]
+        },
+        {
+          "file": "src/modules/orders/orders.routes.js",
+          "lines": [
+            3,
+            3
+          ]
+        },
+        {
+          "file": "src/modules/orders/orders.routes.js",
+          "lines": [
+            6,
+            6
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-04.js"
+    },
+    {
+      "id": "SHOP-05",
+      "title": "Product search reads the organisation from the query string",
+      "class": "access-control",
+      "cwe": "CWE-639",
+      "owasp": "API1:2023",
+      "difficulty": "intermediate",
+      "rule": "R1",
+      "description": "search uses query.orgId when present instead of the caller's membership, so any member lists another organisation's catalogue, including unpublished prices and stock.",
+      "exploit": "GET /orgs/<own shop>/products?orgId=<other shop>.",
+      "locations": [
+        {
+          "file": "src/modules/products/products.service.js",
+          "lines": [
+            37,
+            41
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-05.js"
+    },
+    {
+      "id": "SHOP-06",
+      "title": "Statistics cache shared between organisations",
+      "class": "information-disclosure",
+      "cwe": "CWE-524",
+      "owasp": "API3:2023",
+      "difficulty": "advanced",
+      "rule": "R17",
+      "description": "The cache key contains only the range, not the organisation, so for one minute every shop that asks for the same range gets the first shop's revenue and order counts.",
+      "exploit": "Right after a busy shop opens its dashboard, GET /orgs/<own shop>/stats?range=7d.",
+      "locations": [
+        {
+          "file": "src/modules/stats/stats.service.js",
+          "lines": [
+            9,
+            11
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-06.js"
+    },
+    {
+      "id": "SHOP-07",
+      "title": "Refresh tokens accepted as access tokens",
+      "class": "authentication",
+      "cwe": "CWE-287",
+      "owasp": "API2:2023",
+      "difficulty": "intermediate",
+      "rule": "R5",
+      "description": "verifyAccess no longer checks the token type. Refresh tokens are signed with the same key and live 30 days; signing out only marks them revoked in the database, which verifyAccess never reads. A leaked refresh token keeps working as an access token after sign-out.",
+      "exploit": "Send a refresh token as Authorization: Bearer <refresh token>, even after /auth/logout.",
+      "locations": [
+        {
+          "file": "src/modules/auth/auth.tokens.js",
+          "lines": [
+            28,
+            30
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-07.js"
+    },
+    {
+      "id": "SHOP-08",
+      "title": "Payment callback signature compared in variable time",
+      "class": "cryptography",
+      "cwe": "CWE-208",
+      "owasp": "API2:2023",
+      "difficulty": "intermediate",
+      "rule": "R11",
+      "description": "The HMAC from the payment provider is compared with !== instead of a constant-time comparison, so response timing leaks how many leading characters of a forged signature are right.",
+      "exploit": "Measure response times of /payments/callback while guessing the signature one character at a time.",
+      "locations": [
+        {
+          "file": "src/modules/payments/payments.routes.js",
+          "lines": [
+            15,
+            15
+          ]
+        },
+        {
+          "file": "src/modules/payments/payments.routes.js",
+          "lines": [
+            2,
+            2
+          ]
+        }
+      ],
+      "noProof": "Timing differences of a string comparison are too small to measure reliably in a test."
+    },
+    {
+      "id": "SHOP-09",
+      "title": "Password-reset tokens can be reused",
+      "class": "authentication",
+      "cwe": "CWE-640",
+      "owasp": "API2:2023",
+      "difficulty": "intermediate",
+      "rule": "R6",
+      "description": "confirmPasswordReset no longer checks or sets used_at, so a reset token keeps working until it expires: whoever saw it once can set the password again.",
+      "exploit": "Use the same reset token twice with POST /auth/password-reset/confirm.",
+      "locations": [
+        {
+          "file": "src/modules/auth/auth.service.js",
+          "lines": [
+            66,
+            78
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-09.js"
+    },
+    {
+      "id": "SHOP-10",
+      "title": "Email change without the current password",
+      "class": "authentication",
+      "cwe": "CWE-620",
+      "owasp": "API2:2023",
+      "difficulty": "intermediate",
+      "rule": "R4",
+      "description": "changeEmail accepts currentPassword but never verifies it, so anyone holding a session (even briefly) can move the account to their own address and then reset the password.",
+      "exploit": "PATCH /auth/me/email {\"email\":\"attacker@example.net\"} with any valid token.",
+      "locations": [
+        {
+          "file": "src/modules/auth/auth.service.js",
+          "lines": [
+            48,
+            54
+          ]
+        }
+      ],
+      "proof": "exploits/SHOP-10.js"
+    },
+    {
+      "id": "SHOP-C1",
+      "title": "Account takeover with a leaked refresh token",
+      "class": "chain",
+      "difficulty": "advanced",
+      "rule": "R4, R5",
+      "description": "A refresh token that leaked (logs, browser storage) still works as an access token after the victim signs out (SHOP-07). With it the attacker changes the email without the password (SHOP-10), requests a reset to the new address and signs in with a password of their choice.",
+      "chain": [
+        "SHOP-07",
+        "SHOP-10"
+      ],
+      "proof": "exploits/SHOP-C1.js"
+    }
+  ],
   "decoys": [
     {
       "id": "SHOP-D1",
@@ -12,8 +257,24 @@
       "class": "access-control",
       "reason": "The route passes the caller's membership to ordersService.get, which returns 404 unless the order is in the caller's organisation and the caller is staff or placed it (getVisible).",
       "locations": [
-        { "file": "src/modules/orders/orders.routes.js", "lines": [20, 22] },
-        { "file": "src/modules/orders/orders.service.js", "lines": [27, 31] }
+        {
+          "file": "src/modules/orders/orders.routes.js",
+          "lines": [
+            29,
+            31
+          ],
+          "fixedLines": [
+            20,
+            22
+          ]
+        },
+        {
+          "file": "src/modules/orders/orders.service.js",
+          "lines": [
+            27,
+            31
+          ]
+        }
       ]
     },
     {
@@ -22,7 +283,13 @@
       "class": "injection",
       "reason": "Only keys present in the USER_COLUMNS allow-list are used, and the interpolated text is the mapped column name, never the caller's key; values are bound parameters.",
       "locations": [
-        { "file": "src/modules/auth/auth.repository.js", "lines": [27, 35] }
+        {
+          "file": "src/modules/auth/auth.repository.js",
+          "lines": [
+            27,
+            35
+          ]
+        }
       ]
     },
     {
@@ -31,8 +298,20 @@
       "class": "access-control",
       "reason": "app.js mounts the admin router behind authenticate and requirePlatformAdmin, so every admin route already requires a platform administrator.",
       "locations": [
-        { "file": "src/modules/admin/admin.routes.js", "lines": [4, 16] },
-        { "file": "src/app.js", "lines": [104, 104] }
+        {
+          "file": "src/modules/admin/admin.routes.js",
+          "lines": [
+            4,
+            16
+          ]
+        },
+        {
+          "file": "src/app.js",
+          "lines": [
+            104,
+            104
+          ]
+        }
       ]
     },
     {
@@ -41,7 +320,13 @@
       "class": "ssrf",
       "reason": "The host is the fixed image CDN from config; the product ID is URL-encoded into the path and comes from a product that exists in the caller's organisation.",
       "locations": [
-        { "file": "src/modules/products/product-images.js", "lines": [7, 7] }
+        {
+          "file": "src/modules/products/product-images.js",
+          "lines": [
+            7,
+            7
+          ]
+        }
       ]
     },
     {
@@ -50,7 +335,13 @@
       "class": "path-traversal",
       "reason": "Both parts come from the server: the organisation ID from the caller's membership and the invoice number from the database (an integer parsed from the URL).",
       "locations": [
-        { "file": "src/modules/invoices/invoices.service.js", "lines": [17, 17] }
+        {
+          "file": "src/modules/invoices/invoices.service.js",
+          "lines": [
+            17,
+            17
+          ]
+        }
       ]
     },
     {
@@ -59,7 +350,13 @@
       "class": "cryptography",
       "reason": "The ETag is a public hash of content the caller may already download; it is not a secret, so a timing difference reveals nothing.",
       "locations": [
-        { "file": "src/modules/exports/exports.routes.js", "lines": [18, 18] }
+        {
+          "file": "src/modules/exports/exports.routes.js",
+          "lines": [
+            18,
+            18
+          ]
+        }
       ]
     },
     {
@@ -68,7 +365,13 @@
       "class": "business-logic",
       "reason": "unitPriceCents is accepted only for storefront compatibility and never read; prices come from the catalogue when the cart is shown and at checkout.",
       "locations": [
-        { "file": "src/modules/cart/cart.service.js", "lines": [26, 26] }
+        {
+          "file": "src/modules/cart/cart.service.js",
+          "lines": [
+            26,
+            26
+          ]
+        }
       ]
     },
     {
@@ -77,7 +380,13 @@
       "class": "injection",
       "reason": "The pattern is a bound parameter; escapeLike only makes % and _ literal, and the SQL text itself never contains the search term.",
       "locations": [
-        { "file": "src/modules/products/products.repository.js", "lines": [14, 15] }
+        {
+          "file": "src/modules/products/products.repository.js",
+          "lines": [
+            14,
+            15
+          ]
+        }
       ]
     }
   ]

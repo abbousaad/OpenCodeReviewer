@@ -40,18 +40,14 @@ export function createAuthService({ users, tokens, mailer, config, now = Date.no
     },
 
     updateProfile(userId, body) {
-      onlyKeys(body, ['name']);
-      const name = requireString(body.name, 'name', { max: 100 });
-      return publicUser(users.updateUser(userId, { name }));
+      const fields = { ...body };
+      if (fields.name !== undefined) fields.name = requireString(fields.name, 'name', { max: 100 });
+      return publicUser(users.updateUser(userId, fields));
     },
 
     changeEmail(userId, body) {
       onlyKeys(body, ['email', 'currentPassword']);
       const email = requireEmail(body.email);
-      const user = users.findUserById(userId);
-      if (typeof body.currentPassword !== 'string' || !verifyPassword(body.currentPassword, user.password_hash)) {
-        throw unauthorized('Current password is wrong');
-      }
       const owner = users.findUserByEmail(email);
       if (owner && owner.id !== userId) throw conflict('This email is already registered');
       return publicUser(users.updateUser(userId, { email, emailVerified: false }));
@@ -73,10 +69,9 @@ export function createAuthService({ users, tokens, mailer, config, now = Date.no
       if (typeof body.token !== 'string') throw badRequest('token is required');
       const tokenHash = sha256(body.token);
       const reset = users.findPasswordReset(tokenHash);
-      if (!reset || reset.used_at !== null || reset.expires_at <= now()) {
+      if (!reset || reset.expires_at <= now()) {
         throw badRequest('This reset link is invalid or has expired');
       }
-      users.markPasswordResetUsed(tokenHash, now());
       users.updateUser(reset.user_id, { passwordHash: hashPassword(password) });
       users.revokeAllRefreshTokens(reset.user_id);
     },
