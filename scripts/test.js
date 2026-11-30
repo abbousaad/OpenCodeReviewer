@@ -13,6 +13,7 @@ import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
+import { scoreRun, aggregate } from './eval/metrics.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -1572,4 +1573,44 @@ test('matchReport: decoy hit uses fixedLines on the fixed version', () => {
   assert.deepEqual(matchReport([find('a.js', 28)], GT, { version: 'fixed' }).decoyHitIds, ['D1']);
   const m = matchReport([find('a.js', 30)], GT);
   assert.equal(m.falseAlarms[0].decoy, 'D1');      // decoy hit is also a false alarm
+});
+
+// --- P1-03 eval: metrics + aggregation (Task 2) ---
+const mkGT = () => ({
+  vulnerabilities: [
+    { id: 'B1', title: 'b1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [10, 12] }] },
+    { id: 'B2', title: 'b2', class: 'injection', difficulty: 'advanced', locations: [{ file: 'b.js', lines: [5, 5] }] },
+    { id: 'C1', title: 'c', class: 'chain', chain: ['B1', 'B2'], locations: [{ file: 'a.js', lines: [10, 12] }] },
+  ],
+  decoys: [{ id: 'D1', locations: [{ file: 'a.js', lines: [30, 31] }] }],
+});
+const mkReport = (over = {}) => ({ meta: { reviewedFiles: ['a.js', 'b.js'], truncatedFiles: [] }, usage: { inputTokens: 100, outputTokens: 20, costUsd: 0.01 }, ...over });
+
+test('scoreRun computes metrics and avoids NaN on empties', () => {
+  const vulnMatch = { caughtVulnIds: ['B1'], decoyHitIds: [], falseAlarms: [{}], hits: 1, qualifyingCount: 2 };
+  const fixedMatch = { caughtVulnIds: [], decoyHitIds: [], falseAlarms: [], hits: 0, qualifyingCount: 0 };
+  const r = scoreRun({ vulnMatch, fixedMatch, groundTruth: mkGT(), vulnReport: mkReport(), fixedReport: mkReport(), timeMs: 500 });
+  assert.equal(r.recall, 0.5);                 // 1 of 2 non-chain vulns
+  assert.equal(r.precision, 0.5);              // 1 hit of 2 qualifying
+  assert.ok(Math.abs(r.f1 - 0.5) < 1e-9);
+  assert.equal(r.pairedRecall, 0.5);           // B1 caught on vuln, absent on fixed
+  assert.equal(r.coverage, 1);
+  assert.deepEqual(r.byClass['injection'], { recall: 0, total: 1 });
+
+  const empty = scoreRun({ vulnMatch: { caughtVulnIds: [], decoyHitIds: [], falseAlarms: [], hits: 0, qualifyingCount: 0 },
+    fixedMatch, groundTruth: mkGT(), vulnReport: mkReport(), fixedReport: mkReport(), timeMs: 1 });
+  assert.equal(empty.precision, 0);
+  assert.equal(empty.f1, 0);
+});
+
+test('aggregate reports mean, spread and per-vuln caught k/N', () => {
+  const base = { vulnMatch: { caughtVulnIds: ['B1'], decoyHitIds: [], falseAlarms: [], hits: 1, qualifyingCount: 1 },
+    fixedMatch: { caughtVulnIds: [], decoyHitIds: [], falseAlarms: [], hits: 0, qualifyingCount: 0 },
+    groundTruth: mkGT(), vulnReport: mkReport(), fixedReport: mkReport(), timeMs: 10 };
+  const miss = { ...base, vulnMatch: { caughtVulnIds: [], decoyHitIds: [], falseAlarms: [], hits: 0, qualifyingCount: 0 } };
+  const agg = aggregate([scoreRun(base), scoreRun(miss)]);
+  assert.equal(agg.recall.mean, 0.25);         // (0.5 + 0) / 2
+  assert.equal(agg.recall.min, 0);
+  assert.equal(agg.recall.max, 0.5);
+  assert.equal(agg.perVuln.find((v) => v.id === 'B1').caughtRuns, '1/2');
 });
