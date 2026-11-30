@@ -10,6 +10,7 @@ import { buildBatches } from '../src/core/batcher.js';
 import { splitLines } from '../src/core/chunk.js';
 import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
+import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -677,14 +678,14 @@ test('scan reviews the whole repository like a dashboard run, with --path and --
   assert.match(dry.stdout, /3 file\(s\) to review in 1 batch\(es\)/);
   assert.match(dry.stdout, /batch 1\/1: .+ — 3 file\(s\), [\d.]+ KB source, ~[\d,]+ input tokens/);
   const listed = [...dry.stdout.matchAll(/^ {4}(\S+)$/gm)].map((m) => m[1]);
-  assert.deepEqual(listed, ['api/auth.js', 'api/routes.js', 'app.js']);
+  assert.deepEqual(listed.slice().sort(), ['api/auth.js', 'api/routes.js', 'app.js']);
 
   for (const [reply, status] of [['', 0], ['major', 1], ['failure', 3]]) {
     const run = scan(reply);
     assert.equal(run.status, status, `${reply}: ${run.stderr}`);
     const report = readReport();
     assert.equal(report.mode, 'standalone');
-    assert.deepEqual(report.meta.reviewedFiles, ['api/auth.js', 'api/routes.js', 'app.js']);
+    assert.deepEqual(report.meta.reviewedFiles.slice().sort(), ['api/auth.js', 'api/routes.js', 'app.js']);
     assert.equal(report.status, status === 3 ? 'incomplete' : 'complete');
   }
 
@@ -692,7 +693,7 @@ test('scan reviews the whole repository like a dashboard run, with --path and --
   assert.equal(scoped.status, 0, scoped.stderr);
   assert.match(scoped.stdout, /2 file\(s\) in api\/ to review/);
   const scopedReport = readReport();
-  assert.deepEqual(scopedReport.meta.reviewedFiles, ['api/auth.js', 'api/routes.js']);
+  assert.deepEqual(scopedReport.meta.reviewedFiles.slice().sort(), ['api/auth.js', 'api/routes.js']);
   assert.match(scopedReport.meta.description, /\(api\/ only\)$/);
 
   // The same repository reviewed by the dashboard gives the same report.
@@ -1364,4 +1365,170 @@ test('failed batches can be retried into the same report', { timeout: 20000 }, a
   const changed = await c.call('POST', `/api/review/${again.id}/retry`);
   assert.equal(changed.status, 409);
   assert.match(changed.data.error, /changed since this run/);
+});
+
+test('extractSpecifiers finds relative imports and ignores packages', () => {
+  const src = [
+    "import a from './a.js';",
+    "import './side-effect';",
+    "export { x } from '../b';",
+    "const c = require('./c');",
+    "const d = await import('./d.js');",
+    "import express from 'express';",
+  ].join('\n');
+  assert.deepEqual(extractSpecifiers(src).sort(), ['../b', './a.js', './c', './d.js', './side-effect']);
+});
+
+test('resolveImport tries extensions and index files within the file set', () => {
+  const files = new Set(['src/a.js', 'src/b.ts', 'src/dir/index.js']);
+  assert.equal(resolveImport('src/app.js', './a', files), 'src/a.js');
+  assert.equal(resolveImport('src/app.js', './b', files), 'src/b.ts');   // .js absent, .ts present
+  assert.equal(resolveImport('src/app.js', './dir', files), 'src/dir/index.js');
+  assert.equal(resolveImport('src/app.js', 'express', files), null);
+  assert.equal(resolveImport('src/app.js', '../outside', files), null);
+});
+
+test('localImports returns resolved paths and is empty for non-JS files', () => {
+  const files = new Set(['src/app.js', 'src/auth.js', 'src/q.sql']);
+  assert.deepEqual(localImports('src/app.js', "import './auth';\nimport 'pg';", files), ['src/auth.js']);
+  assert.deepEqual(localImports('src/q.sql', "-- import './app'", files), []);
+});
+
+const f = (p, content = '') => ({ path: p, content });
+
+test('groupRelatedFiles clusters files connected across folders', () => {
+  const groups = groupRelatedFiles([
+    f('src/app.js', "import './modules/auth/auth.routes.js';"),
+    f('src/modules/auth/auth.routes.js', "import './auth.service.js';"),
+    f('src/modules/auth/auth.service.js', ''),
+    f('src/lonely.js', ''),
+  ]);
+  const cluster = groups.find((g) => g.length > 1).map((x) => x.path);
+  assert.deepEqual(cluster, ['src/app.js', 'src/modules/auth/auth.routes.js', 'src/modules/auth/auth.service.js']);
+  assert.deepEqual(groups.at(-1).map((x) => x.path), ['src/lonely.js']);
+});
+
+test('groupRelatedFiles handles a cycle and is deterministic', () => {
+  const input = [f('a.js', "import './b.js';"), f('b.js', "import './a.js';")];
+  const once = groupRelatedFiles(input);
+  assert.deepEqual(once.map((g) => g.map((x) => x.path)), [['a.js', 'b.js']]);
+  assert.deepEqual(groupRelatedFiles(input), once); // stable
+});
+
+test('groupRelatedFiles output is independent of input order', () => {
+  const input = [
+    f('src/app.js', "import './modules/auth/auth.routes.js';"),
+    f('src/modules/auth/auth.routes.js', "import './auth.service.js';"),
+    f('src/modules/auth/auth.service.js', ''),
+    f('src/lonely.js', ''),
+    f('docs/readme.md', ''),
+    f('a.js', "import './b.js';"),
+    f('b.js', "import './a.js';"),
+  ];
+  const paths = (gs) => gs.map((g) => g.map((x) => x.path));
+  const expected = paths(groupRelatedFiles(input));
+  assert.deepEqual(paths(groupRelatedFiles([...input].reverse())), expected);
+  const rotated = [...input.slice(3), ...input.slice(0, 3)];
+  assert.deepEqual(paths(groupRelatedFiles(rotated)), expected);
+});
+
+test('groupRelatedFiles groups non-JS singletons by folder', () => {
+  const groups = groupRelatedFiles([f('b/schema.sql'), f('a/two.js'), f('a/one.js')]);
+  assert.deepEqual(groups.map((g) => g[0].path), ['a/one.js', 'a/two.js', 'b/schema.sql']);
+});
+
+test('groupRelatedFiles orders singletons by (dirname, basename), not full path', () => {
+  // Plain full-path sort would put 'a-x/c.js' first ('-' 0x2D < '/' 0x2F).
+  const groups = groupRelatedFiles([f('a-x/c.js'), f('a/b.js')]);
+  assert.deepEqual(groups.map((g) => g[0].path), ['a/b.js', 'a-x/c.js']);
+});
+
+async function fixtureRepo(t, tree) { // tree: { 'relpath': 'content' }
+  const root = mkdtempSync(path.join(os.tmpdir(), 'batch-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [rel, content] of Object.entries(tree)) {
+    mkdirSync(path.join(root, path.dirname(rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), content);
+  }
+  return root;
+}
+const batchOf = (batches, p) => batches.findIndex((b) => b.files.some((f) => f.path === p));
+
+test('related files across folders share a batch', async (t) => {
+  const root = await fixtureRepo(t, {
+    'src/app.js': "import './modules/auth/auth.routes.js';\n",
+    'src/modules/auth/auth.routes.js': "export const r = 1;\n",
+    'src/z-unrelated.js': "export const z = 1;\n",
+  });
+  const { batches } = await buildBatches(root, loadConfig({ repoRoot: root }));
+  assert.equal(batchOf(batches, 'src/app.js'), batchOf(batches, 'src/modules/auth/auth.routes.js'));
+});
+
+test('import-related files stay together even when an unrelated file sorts between them', async (t) => {
+  const root = await fixtureRepo(t, {
+    'src/app.js': "import './z/widget.js';\n",
+    'src/m-middle.js': 'export const m = 1;\n',
+    'src/z/widget.js': 'export const w = 1;\n',
+  });
+  const config = { ...loadConfig({ repoRoot: root }), batch: { maxFiles: 2, maxBytes: 48000 } };
+  const { batches } = await buildBatches(root, config);
+  // Alphabetical packing would give [app, m-middle] [widget]; clustering gives [app, widget] [m-middle].
+  const b = batchOf(batches, 'src/app.js');
+  assert.equal(b, batchOf(batches, 'src/z/widget.js'));
+  assert.notEqual(batchOf(batches, 'src/m-middle.js'), b);
+});
+
+test('a cluster that fits an empty batch but not the current one starts a fresh batch intact', async (t) => {
+  const pad = (head, n) => head + 'x'.repeat(n - Buffer.byteLength(head));
+  const root = await fixtureRepo(t, {
+    'a1.js': pad("import './a2.js';\n", 200), // cluster A: 200 + 200 = 400 bytes
+    'a2.js': pad('', 200),
+    'b1.js': pad("import './b2.js';\n", 400), // cluster B: 400 + 400 = 800 bytes
+    'b2.js': pad('', 400),
+  });
+  // maxBytes 1000: A (400) + B (800) = 1200 > 1000, but B alone (800) fits an empty batch.
+  const config = { ...loadConfig({ repoRoot: root }), batch: { maxFiles: 6, maxBytes: 1000 } };
+  const { batches } = await buildBatches(root, config);
+  const bb = batchOf(batches, 'b1.js');
+  assert.equal(bb, batchOf(batches, 'b2.js'));
+  assert.notEqual(bb, batchOf(batches, 'a1.js'));
+  assert.deepEqual(batches[bb].files.map((x) => x.path), ['b1.js', 'b2.js']);
+  assert.equal(batchOf(batches, 'a1.js'), batchOf(batches, 'a2.js'));
+});
+
+test('a cluster larger than a batch spans consecutive batches, unmixed', async (t) => {
+  const big = 'x'.repeat(20000);
+  const root = await fixtureRepo(t, {
+    'a.js': "import './b.js';\n" + big,
+    'b.js': "import './c.js';\n" + big,
+    'c.js': big,
+    'solo.js': 'export const s = 1;\n',
+  });
+  const config = loadConfig({ repoRoot: root }); // maxBytes 48000 -> a,b,c span 2 batches
+  const { batches } = await buildBatches(root, config);
+  const clusterBatches = ['a.js', 'b.js', 'c.js'].map((p) => batchOf(batches, p));
+  assert.ok(Math.max(...clusterBatches) - Math.min(...clusterBatches) >= 1); // spans >1 batch
+  const mixed = batches.some((b) => b.files.some((f) => f.path === 'solo.js') && b.files.some((f) => ['a.js','b.js','c.js'].includes(f.path)));
+  assert.equal(mixed, false);
+});
+
+test('maxFiles=1 gives one file per batch without looping', async (t) => {
+  const root = await fixtureRepo(t, { 'a.js': "import './b.js';\n", 'b.js': 'export const b=1;\n' });
+  const config = { ...loadConfig({ repoRoot: root }), batch: { maxFiles: 1, maxBytes: 48000 } };
+  const { batches } = await buildBatches(root, config);
+  assert.ok(batches.every((b) => b.files.length === 1));
+});
+
+test('buildBatches is deterministic and lists every file once', async (t) => {
+  const root = await fixtureRepo(t, { 'a.js': "import './b.js';\n", 'b.js': '', 'c/d.js': '', 'c/e.sql': '' });
+  const config = loadConfig({ repoRoot: root });
+  const first = await buildBatches(root, config);
+  const second = await buildBatches(root, config);
+  assert.deepEqual(first.files, second.files);
+  assert.deepEqual(first.batches.map((b) => b.files.map((f) => f.path)), second.batches.map((b) => b.files.map((f) => f.path)));
+  assert.deepEqual([...first.files].sort(), ['a.js', 'b.js', 'c/d.js', 'c/e.sql']);
+  // files is the de-duplicated paths in first-appearance order across batches (cluster, then singletons by dir/base).
+  const appearance = [...new Set(first.batches.flatMap((b) => b.files.map((x) => x.path)))];
+  assert.deepEqual(first.files, appearance);
+  assert.deepEqual(first.files, ['a.js', 'b.js', 'c/d.js', 'c/e.sql']);
 });

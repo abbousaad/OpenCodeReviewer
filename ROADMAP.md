@@ -87,7 +87,7 @@ picked up, before the branch.
 
 | Brief | Gap today |
 | --- | --- |
-| §3.1 Coverage | No per-file record of reviewed / skipped (with reason) / failed. Batching is alphabetical, so a route, its middleware and its model can land in different batches. No syntax-aware splitting, no code graph, no entry-point map, no layered passes, no shared memory between batches, no budget stop. |
+| §3.1 Coverage | No per-file record of reviewed / skipped (with reason) / failed. Batching now groups import-connected JS/TS files into one batch *(P3-01)*, but non-JS languages and call/route relationships still rely on folder adjacency. No syntax-aware splitting, no full code graph, no entry-point map, no layered passes, no shared memory between batches, no budget stop. |
 | §3.1 Written guarantees | No drafting of `BUSINESS_LOGIC.md` when it is missing; rules are free text, not numbered guarantees. |
 | §3.2 Threat model | No threat model document. In CI, `BUSINESS_LOGIC.md` is read from the checkout under review, so a pull request can rewrite its own rules. No secret masking before code reaches the model. No "repository text is data" rule tested against prompt-injection samples. Verdicts are not tamper-protected. |
 | §3.3 Multi-agent | One prompt per batch. No planner, specialist reviewers, verifier, or skills by surface and family. |
@@ -218,10 +218,12 @@ Quick wins from the first full review come first in this phase.
 
 ### Phase 3: Full coverage of large codebases (§3.1, WP3, contribution 2)
 
-- [ ] **P3-01** Keep related files in one batch: group by folder, then follow
-      imports from each entry file, instead of the alphabetical order in
-      `src/core/batcher.js`. Fixes the `app.js` / `auth.routes.js` split behind
-      the false "missing `await`" finding.
+- [x] **P3-01** Keep related files in one batch: parse local JS/TS imports
+      (`src/core/imports.js`), group import-connected files into clusters with a
+      folder fallback for other languages, and pack clusters together instead of
+      the alphabetical order in `src/core/batcher.js`. Deterministic, so retry
+      still matches. Fixes the `app.js` / `auth.routes.js` split behind the false
+      "missing `await`" finding. *(PR #41)*
 - [ ] **P3-02** Coverage ledger: every in-scope file recorded as reviewed,
       skipped (with reason) or failed. A review cannot report "complete" while
       any file is unreviewed; the report includes a coverage section.
@@ -361,9 +363,8 @@ Quick wins from the first full review come first in this phase.
 
 1. **P1-01**, **P1-03** First benchmark case and the eval script, with
    baseline numbers.
-2. **P3-01** Keep related files in one batch.
-3. **P2-06** Checking pass for major and critical findings.
-4. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
-5. **P3-02** Coverage ledger and coverage section in the report.
-6. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
+2. **P2-06** Checking pass for major and critical findings.
+3. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
+4. **P3-02** Coverage ledger and coverage section in the report.
+5. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
    masking.

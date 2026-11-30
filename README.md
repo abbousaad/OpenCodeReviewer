@@ -77,7 +77,7 @@ docker run --rm -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
 
 | | |
 | --- | --- |
-| [How it works](docs/how-it-works.md) | Business rules, security skills, model, batching |
+| [How it works](docs/how-it-works.md) | Business rules, security skills, model, import-aware batching |
 | [Dashboard](docs/dashboard.md) | Sign-in, repositories, runs, settings, costs |
 | [CI mode](docs/ci.md) | Flags, exit codes, Git ranges, diffs, full scans, GitLab and Gitea examples |
 | [Configuration](docs/configuration.md) | `review.config.json`, precedence, local development |
