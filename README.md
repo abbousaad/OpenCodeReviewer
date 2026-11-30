@@ -38,8 +38,8 @@ through [OpenCode](https://opencode.ai), and reports where the code breaks them:
 |  |  |
 | --- | --- |
 | 🖥️ **Dashboard** | Review a whole repository, watch progress live, browse findings, export reports. |
-| ⌨️ **CLI** | Review a branch, a commit range or a diff on your machine. |
-| 🚦 **CI/CD** | Review every pull request and fail the pipeline on serious findings. |
+| ⌨️ **CLI** | Review a branch, a commit range or a diff, or `scan` a whole repository. |
+| 🚦 **CI/CD** | Review every pull request and fail the pipeline on serious findings, or scan nightly. |
 
 ## Quick start
 
@@ -65,13 +65,21 @@ docker run --rm -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
   opencodereviewer opencodereviewer ci /repo --base origin/main --merge-base
 ```
 
+**Scan** — reviews every file, with the same report and exit codes.
+
+```bash
+docker run --rm -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
+  -v "$PWD":/repo -w /repo \
+  opencodereviewer opencodereviewer scan /repo
+```
+
 ## Docs
 
 | | |
 | --- | --- |
 | [How it works](docs/how-it-works.md) | Business rules, security skills, model, batching |
 | [Dashboard](docs/dashboard.md) | Sign-in, repositories, runs, settings, costs |
-| [CI mode](docs/ci.md) | Flags, exit codes, Git ranges, diffs, GitLab and Gitea examples |
+| [CI mode](docs/ci.md) | Flags, exit codes, Git ranges, diffs, full scans, GitLab and Gitea examples |
 | [Configuration](docs/configuration.md) | `review.config.json`, precedence, local development |
 | [Roadmap](ROADMAP.md) | What's next, with task IDs for issues and PRs |
 

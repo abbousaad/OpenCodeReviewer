@@ -1,6 +1,7 @@
 # CI mode
 
-One-shot review of a change, with an exit code that can fail the pipeline.
+One-shot review of a change (`ci`) or of the whole repository (`scan`), with
+an exit code that can fail the pipeline.
 
 ← [Back to README](../README.md)
 
@@ -36,6 +37,27 @@ before paying for it. It runs the same scope, filter and context steps as a
 real review, so it also fails with exit `2` when `contextFileRequired` is set
 and no context file is found. Token estimates assume about 4 bytes per token
 and cover only the prompts sent, not the output or retries.
+
+## Full scan
+
+`scan` reviews every file that the include and exclude rules select, like a
+dashboard run, without a Git checkout or a diff. It writes the same report
+files, uses the same exit codes and takes the same `--gate`, `--model`,
+`--config`, `--concurrency` and `--dry-run` flags.
+
+```bash
+opencodereviewer scan /repo
+opencodereviewer scan /repo --path src/api --dry-run
+```
+
+`--path <folder>` limits the scan to one folder inside the repository. File
+paths in the report stay relative to the repository, and the business rules
+and context files are still read from the repository root. Git flags
+(`--base`, `--head`, `--merge-base`, `--diff`) apply to `ci` only.
+
+A full scan of a large repository costs far more than reviewing a change, so
+run `--dry-run` first and schedule scans instead of running them on every
+push. See the [nightly example](#nightly-full-scan-gitlab-ci) below.
 
 ## Explicit Git revisions
 
@@ -104,6 +126,28 @@ ai_code_review:
       - review-report.md
       - review-report.json
   # DEEPSEEK_API_KEY provided as a masked CI/CD variable
+```
+
+## Nightly full scan (GitLab CI)
+
+Create a pipeline schedule (**Build → Pipeline schedules**) and run the scan
+only from it:
+
+```yaml
+nightly_full_scan:
+  stage: test
+  image: opencodereviewer:latest
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+  variables:
+    SEVERITY_GATE: "major"
+  script:
+    - opencodereviewer scan "$CI_PROJECT_DIR"
+  artifacts:
+    when: always
+    paths:
+      - review-report.md
+      - review-report.json
 ```
 
 ## Gitea Actions (`.gitea/workflows/review.yml`)

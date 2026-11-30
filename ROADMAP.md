@@ -40,6 +40,8 @@ picked up, before the branch.
 - CLI `ci` command: Git ranges (`--base/--head/--merge-base`), automatic CI
   scope detection (GitLab, GitHub, Gitea), unified diffs from any VCS
   (`--diff`), `--gate`, `--model`, `--config`, `--concurrency`, `--dry-run`.
+- CLI `scan` command: the dashboard's full-codebase review from the command
+  line, with `--path` to limit it to one folder *(P1-07)*.
 - Exit codes for pipelines: `0` pass, `1` gate failed, `2` bad config,
   `3` fatal or incomplete review.
 - Docker image with a pinned OpenCode CLI, GitLab and Gitea examples, CI on
@@ -166,7 +168,7 @@ finding model and coverage data to build on.
 - [ ] **P1-06** Baseline numbers for the current single-agent reviewer,
       Semgrep and CodeQL. Every later task that changes results reports its
       delta against this.
-- [ ] **P1-07** Headless `scan` command for full-codebase review from the CLI
+- [x] **P1-07** Headless `scan` command for full-codebase review from the CLI
       (#15), so the eval scripts can run whole-repo scans. Moved from P3-12.
 - [ ] **P1-08** At least one large real-world repository with planted bugs,
       to measure coverage, cost and time where the context window matters
@@ -354,12 +356,11 @@ Quick wins from the first full review come first in this phase.
 
 ## Next pull requests
 
-1. **P1-07** Headless `scan` command.
-2. **P1-01**, **P1-03** First benchmark case and the eval script, with
+1. **P1-01**, **P1-03** First benchmark case and the eval script, with
    baseline numbers.
-3. **P3-01** Keep related files in one batch.
-4. **P2-06** Checking pass for major and critical findings.
-5. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
-6. **P3-02** Coverage ledger and coverage section in the report.
-7. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
+2. **P3-01** Keep related files in one batch.
+3. **P2-06** Checking pass for major and critical findings.
+4. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
+5. **P3-02** Coverage ledger and coverage section in the report.
+6. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
    masking.

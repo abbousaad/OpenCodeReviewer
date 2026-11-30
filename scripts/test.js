@@ -638,6 +638,93 @@ test('CI --dry-run lists the batches a real run reviews without calling the mode
   assert.deepEqual(reviewed, planned.map((m) => m[1]).sort());
 });
 
+test('scan reviews the whole repository like a dashboard run, with --path and --dry-run', { timeout: 30000 }, async (t) => {
+  const { root, repo, env } = fixture(t);
+  mkdirSync(path.join(repo, 'api'));
+  writeFileSync(path.join(repo, 'app.js'), 'export const app = true;\n');
+  writeFileSync(path.join(repo, 'api', 'routes.js'), 'export const routes = [];\n');
+  writeFileSync(path.join(repo, 'api', 'auth.js'), 'export const auth = () => true;\n');
+  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'OWNER_ACCESS_RULE');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const tracePath = path.join(root, 'trace.log');
+  const scan = (reply, ...args) => spawnSync(process.execPath, ['src/cli.js', 'scan', repo, ...args], {
+    env: {
+      ...env,
+      REPORT_DIR: reports,
+      MOCK_REPLY: reply,
+      MOCK_CONTEXT: 'OWNER_ACCESS_RULE',
+      MOCK_STANDALONE: '0',
+      MOCK_TRACE: tracePath,
+      MOCK_FAIL_MARKER: path.join(root, `failed-${reply}`),
+    },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  const readReport = () => JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+
+  // Usage errors exit 2 before any model call.
+  for (const args of [['--path', '../'], ['--path', 'missing'], ['--path', 'app.js'], ['--base', 'HEAD'], ['--diff', 'x.patch']]) {
+    assert.equal(scan('', ...args).status, 2, args.join(' '));
+  }
+  const ciWithPath = spawnSync(process.execPath, ['src/cli.js', 'ci', repo, '--path', 'api'], { env, encoding: 'utf8' });
+  assert.equal(ciWithPath.status, 2);
+
+  const dry = scan('', '--dry-run');
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.throws(() => readFileSync(tracePath), { code: 'ENOENT' });
+  assert.deepEqual(readdirSync(reports), []);
+  assert.match(dry.stdout, /3 file\(s\) to review in 1 batch\(es\)/);
+  assert.match(dry.stdout, /batch 1\/1: .+ — 3 file\(s\), [\d.]+ KB source, ~[\d,]+ input tokens/);
+  const listed = [...dry.stdout.matchAll(/^ {4}(\S+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(listed, ['api/auth.js', 'api/routes.js', 'app.js']);
+
+  for (const [reply, status] of [['', 0], ['major', 1], ['failure', 3]]) {
+    const run = scan(reply);
+    assert.equal(run.status, status, `${reply}: ${run.stderr}`);
+    const report = readReport();
+    assert.equal(report.mode, 'standalone');
+    assert.deepEqual(report.meta.reviewedFiles, ['api/auth.js', 'api/routes.js', 'app.js']);
+    assert.equal(report.status, status === 3 ? 'incomplete' : 'complete');
+  }
+
+  const scoped = scan('minor', '--path', 'api/');
+  assert.equal(scoped.status, 0, scoped.stderr);
+  assert.match(scoped.stdout, /2 file\(s\) in api\/ to review/);
+  const scopedReport = readReport();
+  assert.deepEqual(scopedReport.meta.reviewedFiles, ['api/auth.js', 'api/routes.js']);
+  assert.match(scopedReport.meta.description, /\(api\/ only\)$/);
+
+  // The same repository reviewed by the dashboard gives the same report.
+  const cli = scan('minor');
+  assert.equal(cli.status, 0, cli.stderr);
+  const fromCli = readReport();
+  const { base } = await startDashboard(t, {
+    ...env,
+    REPO_DIR: repo,
+    REVIEW_PASSWORD: 'test-password',
+    MOCK_REPLY: 'minor',
+    MOCK_CONTEXT: 'OWNER_ACCESS_RULE',
+    MOCK_STANDALONE: '1',
+  });
+  const headers = { authorization: 'Basic ' + Buffer.from('ocr-admin:test-password').toString('base64') };
+  const started = await fetch(base + '/api/review', {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ repoRoot: repo }),
+  });
+  assert.equal(started.status, 202);
+  const { id } = await started.json();
+  const events = (await (await fetch(`${base}/api/review/${id}/stream`, { headers })).text()).trim().split('\n\n')
+    .map((message) => JSON.parse(message.slice('data: '.length)));
+  const fromDashboard = events.at(-1).report;
+  // The dashboard resolves symlinks in the repository path (/var → /private/var on macOS).
+  assert.equal(fromCli.meta.description, `Full review of ${repo}`);
+  assert.equal(fromDashboard.meta.description, `Full review of ${realpathSync(repo)}`);
+  const comparable = ({ generatedAt, meta: { description, ...meta }, ...report }) => ({ ...report, meta });
+  assert.deepEqual(comparable(fromCli), comparable(fromDashboard));
+});
+
 test('dashboard requires a new password before the default login can do anything', { timeout: 20000 }, async (t) => {
   const { repo, env } = fixture(t);
   const dashboardEnv = { ...env, REPO_DIR: repo };

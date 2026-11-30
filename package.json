@@ -13,6 +13,7 @@
     "start": "node src/server.js",
     "test": "node --test scripts/test.js",
     "ci": "node src/cli.js ci",
+    "scan": "node src/cli.js scan",
     "smoke": "node scripts/smoke.js"
   },
   "dependencies": {

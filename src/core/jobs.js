@@ -8,6 +8,7 @@ import { readContextFile } from './contextFile.js';
 import { reviewBatch, runUnits } from './reviewer.js';
 import { sumUsage } from './opencodeClient.js';
 import { buildReport, priceUsage, truncationWarning } from './report.js';
+import { planScan, reviewScan } from './scan.js';
 import { deleteRun, isRunId, loadAllRuns, loadRun, readUsage, recordUsage, saveRun } from './runs.js';
 
 /**
@@ -215,42 +216,21 @@ function progress(job) {
 
 async function run(job) {
   const { signal } = job.controller;
-  const { files, batches, truncated } = await buildBatches(job.repoRoot, job.config);
+  const plan = await planScan(job.repoRoot, job.config);
+  const { files, batches, truncated, context } = plan;
   job.files = files.length;
   job.progress.total = batches.length;
   emit(job, { type: 'plan', files: files.length, batches: batches.length });
   for (const message of job.config.warnings) emit(job, { type: 'warning', message });
   if (truncated.length) emit(job, { type: 'warning', message: truncationWarning(truncated) });
-
-  const context = readContextFile(job.repoRoot, job.config);
   if (!context.found) {
     emit(job, { type: 'warning', message: context.warning });
   }
   for (const file of context.paths) emit(job, { type: 'context', path: file });
 
-  const runnable = batches.map((b) => ({
-    label: b.label,
-    run: () => reviewBatch(b, { config: job.config, contextText: context.text, signal }),
-  }));
-
-  const results = await runUnits(runnable, { concurrency: job.config.concurrency, signal, onProgress: progress(job) });
-
-  const cancelled = signal.aborted;
-  const finished = results.filter(Boolean);
-  job.report = buildReport({
-    mode: 'standalone',
-    meta: {
-      description: `Full review of ${job.repoRoot}`,
-      reviewedFiles: files,
-      truncatedFiles: truncated,
-      ...(cancelled && { cancelled: true, skippedBatches: batches.length - finished.length }),
-    },
-    results: finished,
-    contextWarning: context.warning,
-    config: job.config,
-  });
-  job.status = cancelled ? 'cancelled' : 'completed';
-  emit(job, { type: cancelled ? 'cancelled' : 'complete', report: job.report });
+  job.report = await reviewScan(plan, { config: job.config, signal, onProgress: progress(job) });
+  job.status = signal.aborted ? 'cancelled' : 'completed';
+  emit(job, { type: signal.aborted ? 'cancelled' : 'complete', report: job.report });
 }
 
 /**

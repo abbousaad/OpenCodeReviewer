@@ -7,14 +7,42 @@ import { computeDiffUnits } from './core/diff.js';
 import { computePatchUnits } from './core/patch.js';
 import { readContextFile } from './core/contextFile.js';
 import { reviewDiffUnit, runUnits } from './core/reviewer.js';
-import { diffReviewPrompt } from './core/prompts.js';
+import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
 import { buildReport, writeReportFiles, renderMarkdown, truncationWarning } from './core/report.js';
+import { planScan, resolveSubdir, reviewScan } from './core/scan.js';
 
-async function ciMode(repoRoot, options, config) {
-  console.log(`[OpenCodeReviewer] CI review of ${repoRoot}`);
+function logConfig(config) {
   console.log(`[OpenCodeReviewer] config: ${config.sources.join(', ') || 'built-in defaults'}`);
   for (const warning of config.warnings) console.warn(`[OpenCodeReviewer] ⚠️  ${warning}`);
   console.log(`[OpenCodeReviewer] model=${config.model} gate=${config.severityGate} concurrency=${config.concurrency}`);
+}
+
+function logTruncated(truncatedFiles) {
+  if (truncatedFiles.length) console.warn(`[OpenCodeReviewer] ⚠️  ${truncationWarning(truncatedFiles)}`);
+}
+
+/** Report the context files. Returns false when a required one is missing. */
+function checkContext(context, config) {
+  if (context.found) {
+    console.log(`[OpenCodeReviewer] using context: ${context.paths.join(', ')}`);
+    return true;
+  }
+  console.warn(`[OpenCodeReviewer] ⚠️  ${context.warning}`);
+  if (!config.contextFileRequired) return true;
+  console.error('[OpenCodeReviewer] contextFileRequired=true — failing.');
+  return false;
+}
+
+function logProgress(p) {
+  if (p.phase === 'done') {
+    const tag = p.error ? `error: ${p.error}` : `${p.findingCount} finding(s)`;
+    console.log(`[OpenCodeReviewer] [${p.completed}/${p.total} done] ${p.label} — ${tag}`);
+  }
+}
+
+async function ciMode(repoRoot, options, config) {
+  console.log(`[OpenCodeReviewer] CI review of ${repoRoot}`);
+  logConfig(config);
 
   const ctx = options.diff
     ? { kind: 'patch', description: `Unified diff ${path.basename(options.diff)}` }
@@ -30,23 +58,18 @@ async function ciMode(repoRoot, options, config) {
     : await computeDiffUnits(repoRoot, ctx, config);
   console.log(`[OpenCodeReviewer] ${files.length} changed file(s) to review in ${units.length} batch(es)`);
   const truncatedFiles = [...new Set(units.filter((u) => u.truncated).flatMap((u) => u.files))];
-  if (truncatedFiles.length) {
-    console.warn(`[OpenCodeReviewer] ⚠️  ${truncationWarning(truncatedFiles)}`);
-  }
+  logTruncated(truncatedFiles);
 
   const context = readContextFile(repoRoot, config);
-  if (!context.found) {
-    console.warn(`[OpenCodeReviewer] ⚠️  ${context.warning}`);
-    if (config.contextFileRequired) {
-      console.error('[OpenCodeReviewer] contextFileRequired=true — failing.');
-      process.exit(2);
-    }
-  } else {
-    console.log(`[OpenCodeReviewer] using context: ${context.paths.join(', ')}`);
-  }
+  if (!checkContext(context, config)) process.exit(2);
 
   if (options['dry-run']) {
-    printPlan(units, context.text);
+    printPlan(units.map((u) => ({
+      label: u.label,
+      files: u.files,
+      size: `${kb(u.diffText)} KB diff`,
+      prompt: diffReviewPrompt({ diffText: u.diffText, contextText: context.text }),
+    })));
     return;
   }
 
@@ -56,15 +79,7 @@ async function ciMode(repoRoot, options, config) {
       label: u.label,
       run: () => reviewDiffUnit(u, { config, contextText: context.text }),
     }));
-    results = await runUnits(runnable, {
-      concurrency: config.concurrency,
-      onProgress: (p) => {
-        if (p.phase === 'done') {
-          const tag = p.error ? `error: ${p.error}` : `${p.findingCount} finding(s)`;
-          console.log(`[OpenCodeReviewer] [${p.completed}/${p.total} done] ${p.label} — ${tag}`);
-        }
-      },
-    });
+    results = await runUnits(runnable, { concurrency: config.concurrency, onProgress: logProgress });
   }
 
   const report = buildReport({
@@ -74,7 +89,35 @@ async function ciMode(repoRoot, options, config) {
     contextWarning: context.warning,
     config,
   });
+  finishReport(report, repoRoot, config);
+}
 
+/** Review every file in the repository, or in one folder with --path. */
+async function scanMode(repoRoot, options, config) {
+  console.log(`[OpenCodeReviewer] full review of ${repoRoot}`);
+  logConfig(config);
+  const plan = await planScan(repoRoot, config, { subdir: options.path });
+  const scope = options.path ? ` in ${options.path}/` : '';
+  console.log(`[OpenCodeReviewer] ${plan.files.length} file(s)${scope} to review in ${plan.batches.length} batch(es)`);
+  logTruncated(plan.truncated);
+  if (!checkContext(plan.context, config)) process.exit(2);
+
+  if (options['dry-run']) {
+    printPlan(plan.batches.map((b) => ({
+      label: b.label,
+      files: b.files.map((f) => f.path),
+      size: `${kb(b.files.map((f) => f.content).join(''))} KB source`,
+      prompt: batchReviewPrompt({ files: b.files, contextText: plan.context.text }),
+    })));
+    return;
+  }
+
+  const report = await reviewScan(plan, { config, onProgress: logProgress });
+  finishReport(report, repoRoot, config);
+}
+
+/** Write the report files and set the exit code: 0 pass, 1 gate failed, 3 incomplete. */
+function finishReport(report, repoRoot, config) {
   const outDir = process.env.REPORT_DIR || repoRoot;
   const { jsonPath, mdPath } = writeReportFiles(report, outDir);
   console.log('\n' + renderMarkdown(report));
@@ -96,17 +139,20 @@ async function ciMode(repoRoot, options, config) {
 // A rough average for source code; real counts depend on the model's tokenizer.
 const BYTES_PER_TOKEN = 4;
 
-/** Show what a review would send, without calling the model or writing reports. */
-function printPlan(units, contextText) {
+const kb = (text) => (Buffer.byteLength(text, 'utf8') / 1024).toFixed(1);
+
+/**
+ * Show what a review would send, without calling the model or writing reports.
+ * Each unit is { label, files, size, prompt }.
+ */
+function printPlan(units) {
   console.log('[OpenCodeReviewer] dry run: no model calls, no report files.');
   let total = 0;
   units.forEach((unit, i) => {
-    const prompt = diffReviewPrompt({ diffText: unit.diffText, contextText });
-    const tokens = Math.ceil(Buffer.byteLength(prompt, 'utf8') / BYTES_PER_TOKEN);
-    const diffKb = (Buffer.byteLength(unit.diffText, 'utf8') / 1024).toFixed(1);
+    const tokens = Math.ceil(Buffer.byteLength(unit.prompt, 'utf8') / BYTES_PER_TOKEN);
     total += tokens;
     console.log(`[OpenCodeReviewer] batch ${i + 1}/${units.length}: ${unit.label} — ${unit.files.length} file(s), ` +
-      `${diffKb} KB diff, ~${tokens.toLocaleString('en-US')} input tokens`);
+      `${unit.size}, ~${tokens.toLocaleString('en-US')} input tokens`);
     for (const file of unit.files) console.log(`    ${file}`);
   });
   console.log(`[OpenCodeReviewer] total: ~${total.toLocaleString('en-US')} estimated input tokens in ${units.length} batch(es) ` +
@@ -114,9 +160,12 @@ function printPlan(units, contextText) {
 }
 
 async function main() {
-  const usage = `Usage: opencodereviewer ci [repoPath] [--base <ref> [--head <ref>] [--merge-base] | --diff <file>]
-                           [--gate <${SEVERITY_ORDER.join('|')}>] [--model <provider/model>] [--config <file>]
+  const common = `[--gate <${SEVERITY_ORDER.join('|')}>] [--model <provider/model>] [--config <file>]
                            [--concurrency <1-${MAX_CONCURRENCY}>] [--dry-run]`;
+  const usage = `Usage: opencodereviewer ci [repoPath] [--base <ref> [--head <ref>] [--merge-base] | --diff <file>]
+                           ${common}
+       opencodereviewer scan [repoPath] [--path <folder>]
+                           ${common}`;
   let options, cmd, repoPath;
   try {
     const { values, positionals } = parseArgs({
@@ -125,6 +174,7 @@ async function main() {
         head: { type: 'string' },
         'merge-base': { type: 'boolean' },
         diff: { type: 'string' },
+        path: { type: 'string' },
         gate: { type: 'string' },
         model: { type: 'string' },
         config: { type: 'string' },
@@ -134,13 +184,19 @@ async function main() {
       },
       allowPositionals: true,
     });
-    [cmd, repoPath] = positionals;
+    [cmd = 'ci', repoPath] = positionals;
     options = values;
-    if ((cmd && cmd !== 'ci') || positionals.length > 2) {
-      throw new Error('Expected the ci command and at most one repository path');
+    if (!['ci', 'scan'].includes(cmd) || positionals.length > 2) {
+      throw new Error('Expected the ci or scan command and at most one repository path');
     }
-    if ([options.base, options.head, options.diff, options.gate, options.model, options.config, options.concurrency].includes('')) {
-      throw new Error('--base, --head, --diff, --gate, --model, --config and --concurrency require nonempty values');
+    if ([options.base, options.head, options.diff, options.path, options.gate, options.model, options.config, options.concurrency].includes('')) {
+      throw new Error('--base, --head, --diff, --path, --gate, --model, --config and --concurrency require nonempty values');
+    }
+    if (cmd === 'scan' && (options.base || options.head || options['merge-base'] || options.diff)) {
+      throw new Error('scan reviews every file; --base, --head, --merge-base and --diff apply to ci only');
+    }
+    if (cmd === 'ci' && options.path !== undefined) {
+      throw new Error('--path applies to scan only');
     }
     if (options.gate !== undefined && !SEVERITY_ORDER.includes(options.gate)) {
       throw new Error(`--gate must be one of ${SEVERITY_ORDER.join(', ')}`);
@@ -168,6 +224,15 @@ async function main() {
     return;
   }
   const repoRoot = path.resolve(repoPath || process.env.REPO_DIR || process.cwd());
+  if (cmd === 'scan') {
+    try {
+      options.path = resolveSubdir(repoRoot, options.path);
+    } catch (err) {
+      console.error(`[OpenCodeReviewer] ${err.message}`);
+      process.exitCode = 2;
+      return;
+    }
+  }
   let config;
   try {
     config = loadConfig({
@@ -181,7 +246,7 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  await ciMode(repoRoot, options, config);
+  await (cmd === 'scan' ? scanMode : ciMode)(repoRoot, options, config);
 }
 
 main().catch((err) => {
