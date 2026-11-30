@@ -5,7 +5,7 @@ import {
 } from '../core/auth.js';
 
 const COOKIE = 'ocr_session';
-const PUBLIC_PATHS = new Set(['/login.html', '/login.js', '/styles.css', '/api/auth/login', '/api/auth/session']);
+const PUBLIC_PATHS = new Set(['/login.html', '/login.js', '/styles.css', '/theme.js', '/api/auth/login', '/api/auth/session']);
 // Paths a signed-in user can reach while the default password is still active.
 const CHANGE_PATHS = new Set(['/api/auth/password', '/api/auth/logout', '/api/auth/session']);
 const allowedHosts = new Set((process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean));
