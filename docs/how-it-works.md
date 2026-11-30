@@ -67,6 +67,13 @@ must define the same `review` agent.
 
 ## Batches and large files
 
+A standalone `scan` groups files by relatedness before batching: it parses
+local JS/TS imports, gathers import-connected files into clusters, and packs
+each cluster into the same batch when it fits, so a route, its service and its
+repository are reviewed together instead of being scattered by alphabetical
+order. Files in other languages fall back to folder grouping. The ordering is
+deterministic, so retrying a failed batch still matches.
+
 Files and diffs over the configured size limits are split into several
 batches: files by line range, diffs by hunk. Only a single line longer than
 the limit, such as minified code, is clipped. The report lists the affected
