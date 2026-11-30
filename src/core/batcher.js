@@ -3,6 +3,7 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { buildMatcher, resolveWithin } from './match.js';
 import { splitLines } from './chunk.js';
+import { groupRelatedFiles } from './imports.js';
 
 /**
  * Walk `repoRoot`, select reviewable files via config globs, and split them
@@ -24,7 +25,6 @@ export async function buildBatches(repoRoot, config, { subdir = '' } = {}) {
     followSymbolicLinks: false,
     suppressErrors: true,
   });
-  const files = [];
   const truncated = [];
 
   const { maxFiles, maxBytes } = config.batch;
@@ -42,6 +42,7 @@ export async function buildBatches(repoRoot, config, { subdir = '' } = {}) {
   };
 
   const inScope = (rel) => !subdir || rel.startsWith(`${subdir}/`);
+  const sources = [];
   for (const rel of all.filter((rel) => inScope(rel) && match(rel)).sort()) {
     let content;
     try {
@@ -51,30 +52,52 @@ export async function buildBatches(repoRoot, config, { subdir = '' } = {}) {
     } catch {
       continue;
     }
-    files.push(rel);
-    const size = Buffer.byteLength(content, 'utf8');
+    sources.push({ path: rel, content, size: Buffer.byteLength(content, 'utf8') });
+  }
 
-    // Oversized single file: one batch per line range so every line is reviewed.
-    if (size > maxBytes) {
-      flush();
-      const chunks = splitLines(content, maxBytes);
-      const totalLines = chunks.at(-1).endLine;
-      for (const chunk of chunks) {
-        const range = { startLine: chunk.startLine, endLine: chunk.endLine, totalLines };
-        batches.push({
-          label: `${rel} (lines ${chunk.startLine}-${chunk.endLine} of ${totalLines})`,
-          files: [{ path: rel, content: chunk.text, ...range }],
-          truncated: chunk.truncated,
-        });
-      }
-      if (chunks.some((c) => c.truncated)) truncated.push(rel);
-      continue;
+  // Oversized single files: one batch per line range so every line is reviewed.
+  for (const { path: rel, content, size } of sources) {
+    if (size <= maxBytes) continue;
+    const chunks = splitLines(content, maxBytes);
+    const totalLines = chunks.at(-1).endLine;
+    for (const chunk of chunks) {
+      const range = { startLine: chunk.startLine, endLine: chunk.endLine, totalLines };
+      batches.push({
+        label: `${rel} (lines ${chunk.startLine}-${chunk.endLine} of ${totalLines})`,
+        files: [{ path: rel, content: chunk.text, ...range }],
+        truncated: chunk.truncated,
+      });
     }
+    if (chunks.some((c) => c.truncated)) truncated.push(rel);
+  }
+
+  // Remaining files are packed by relatedness: import-connected clusters stay together.
+  const sizeOf = new Map(sources.map((s) => [s.path, s.size]));
+  const rest = sources.filter((s) => s.size <= maxBytes).map(({ path: p, content }) => ({ path: p, content }));
+  const add = (f) => {
+    const size = sizeOf.get(f.path);
     if (current.files.length >= maxFiles || current.bytes + size > maxBytes) flush();
-    current.files.push({ path: rel, content });
+    current.files.push(f);
     current.bytes += size;
+  };
+  for (const group of groupRelatedFiles(rest)) {
+    const total = group.reduce((n, f) => n + sizeOf.get(f.path), 0);
+    if (group.length === 1) {
+      add(group[0]);
+    } else if (group.length <= maxFiles && total <= maxBytes) {
+      if (current.files.length + group.length > maxFiles || current.bytes + total > maxBytes) flush();
+      for (const f of group) add(f);
+    } else {
+      // Cluster larger than one batch: its own consecutive batches, sealed so nothing else joins.
+      flush();
+      for (const f of group) add(f);
+      flush();
+    }
   }
   flush();
+
+  // Reviewed files in the order they first appear across batches.
+  const files = [...new Set(batches.flatMap((b) => b.files.map((f) => f.path)))];
 
   return { files, batches, truncated };
 }
