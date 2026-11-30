@@ -18,6 +18,9 @@ export function createCouponsRepository(db) {
         RETURNING *
       `).get(orgId, code, now);
     },
+    incrementUse(orgId, code) {
+      db.prepare('UPDATE coupons SET used = used + 1 WHERE org_id = ? AND code = ?').run(orgId, code);
+    },
     release(orgId, code) {
       db.prepare('UPDATE coupons SET used = used - 1 WHERE org_id = ? AND code = ? AND used > 0').run(orgId, code);
     },

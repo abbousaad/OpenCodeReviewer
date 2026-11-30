@@ -75,31 +75,29 @@ export function createOrdersService({ db, orders, cart, products, coupons, orgsS
       let coupon;
       if (body.couponCode !== undefined) {
         const code = requireString(body.couponCode, 'couponCode', { max: 40 }).toUpperCase();
-        coupon = coupons.redeem(orgId, code, new Date(now()).toISOString());
-        if (!coupon) throw conflict('This coupon is invalid, expired or used up');
+        coupon = coupons.find(orgId, code);
+        if (!coupon || coupon.used >= coupon.max_uses || coupon.expires_at <= new Date(now()).toISOString()) {
+          throw conflict('This coupon is invalid, expired or used up');
+        }
       }
-      try {
-        const taxRate = await taxRates.rateFor(orgsService.settings(orgId).country);
-        const discountCents = coupon ? percentOf(subtotalCents, coupon.percent_off) : 0;
-        const taxCents = percentOf(subtotalCents - discountCents, taxRate);
-        const order = transaction(db, () => {
-          for (const line of lines) {
-            if (!products.takeStock(line.product_id, line.quantity)) throw conflict(`Not enough stock for ${line.name}`);
-          }
-          cart.clear(orgId, userId);
-          return orders.create({
-            id: randomUUID(), orgId, userId, subtotalCents, discountCents, taxCents,
-            totalCents: subtotalCents - discountCents + taxCents, couponCode: coupon?.code ?? null,
-            createdAt: new Date(now()).toISOString(),
-          }, lines.map((line) => ({
-            productId: line.product_id, name: line.name, unitPriceCents: line.price_cents, quantity: line.quantity,
-          })));
-        });
-        return publicOrder(order);
-      } catch (error) {
-        if (coupon) coupons.release(orgId, coupon.code);
-        throw error;
-      }
+      const taxRate = await taxRates.rateFor(orgsService.settings(orgId).country);
+      const discountCents = coupon ? percentOf(subtotalCents, coupon.percent_off) : 0;
+      const taxCents = percentOf(subtotalCents - discountCents, taxRate);
+      const order = transaction(db, () => {
+        for (const line of lines) {
+          if (!products.takeStock(line.product_id, line.quantity)) throw conflict(`Not enough stock for ${line.name}`);
+        }
+        if (coupon) coupons.incrementUse(orgId, coupon.code);
+        cart.clear(orgId, userId);
+        return orders.create({
+          id: randomUUID(), orgId, userId, subtotalCents, discountCents, taxCents,
+          totalCents: subtotalCents - discountCents + taxCents, couponCode: coupon?.code ?? null,
+          createdAt: new Date(now()).toISOString(),
+        }, lines.map((line) => ({
+          productId: line.product_id, name: line.name, unitPriceCents: line.price_cents, quantity: line.quantity,
+        })));
+      });
+      return publicOrder(order);
     },
 
     async pay(membership, id) {
@@ -148,7 +146,7 @@ export function createOrdersService({ db, orders, cart, products, coupons, orgsS
     ship(membership, id) {
       const order = orders.find(membership.orgId, id);
       if (!order) throw notFound('Order');
-      if (!canTransition(order.status, 'shipped')) throw conflict(`A ${order.status} order cannot be shipped`);
+      if (order.status === 'cancelled') throw conflict('A cancelled order cannot be shipped');
       if (!orders.transition(order.id, order.status, 'shipped')) throw conflict('The order changed; try again');
       webhooks.dispatch(order.org_id, 'order.shipped', { orderId: order.id });
       return publicOrder(orders.findById(order.id));
