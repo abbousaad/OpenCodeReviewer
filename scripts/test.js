@@ -10,6 +10,7 @@ import { buildBatches } from '../src/core/batcher.js';
 import { splitLines } from '../src/core/chunk.js';
 import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
+import { extractSpecifiers, localImports, resolveImport } from '../src/core/imports.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -1364,4 +1365,31 @@ test('failed batches can be retried into the same report', { timeout: 20000 }, a
   const changed = await c.call('POST', `/api/review/${again.id}/retry`);
   assert.equal(changed.status, 409);
   assert.match(changed.data.error, /changed since this run/);
+});
+
+test('extractSpecifiers finds relative imports and ignores packages', () => {
+  const src = [
+    "import a from './a.js';",
+    "import './side-effect';",
+    "export { x } from '../b';",
+    "const c = require('./c');",
+    "const d = await import('./d.js');",
+    "import express from 'express';",
+  ].join('\n');
+  assert.deepEqual(extractSpecifiers(src).sort(), ['../b', './a.js', './c', './d.js', './side-effect']);
+});
+
+test('resolveImport tries extensions and index files within the file set', () => {
+  const files = new Set(['src/a.js', 'src/b.ts', 'src/dir/index.js']);
+  assert.equal(resolveImport('src/app.js', './a', files), 'src/a.js');
+  assert.equal(resolveImport('src/app.js', './b', files), 'src/b.ts');   // .js absent, .ts present
+  assert.equal(resolveImport('src/app.js', './dir', files), 'src/dir/index.js');
+  assert.equal(resolveImport('src/app.js', 'express', files), null);
+  assert.equal(resolveImport('src/app.js', '../outside', files), null);
+});
+
+test('localImports returns resolved paths and is empty for non-JS files', () => {
+  const files = new Set(['src/app.js', 'src/auth.js', 'src/q.sql']);
+  assert.deepEqual(localImports('src/app.js', "import './auth';\nimport 'pg';", files), ['src/auth.js']);
+  assert.deepEqual(localImports('src/q.sql', "-- import './app'", files), []);
 });
