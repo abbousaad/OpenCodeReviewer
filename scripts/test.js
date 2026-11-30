@@ -10,7 +10,7 @@ import { buildBatches } from '../src/core/batcher.js';
 import { splitLines } from '../src/core/chunk.js';
 import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
-import { extractSpecifiers, localImports, resolveImport } from '../src/core/imports.js';
+import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -1392,4 +1392,30 @@ test('localImports returns resolved paths and is empty for non-JS files', () => 
   const files = new Set(['src/app.js', 'src/auth.js', 'src/q.sql']);
   assert.deepEqual(localImports('src/app.js', "import './auth';\nimport 'pg';", files), ['src/auth.js']);
   assert.deepEqual(localImports('src/q.sql', "-- import './app'", files), []);
+});
+
+const f = (path, content = '') => ({ path, content });
+
+test('groupRelatedFiles clusters files connected across folders', () => {
+  const groups = groupRelatedFiles([
+    f('src/app.js', "import './modules/auth/auth.routes.js';"),
+    f('src/modules/auth/auth.routes.js', "import './auth.service.js';"),
+    f('src/modules/auth/auth.service.js', ''),
+    f('src/lonely.js', ''),
+  ]);
+  const cluster = groups.find((g) => g.length > 1).map((x) => x.path);
+  assert.deepEqual(cluster, ['src/app.js', 'src/modules/auth/auth.routes.js', 'src/modules/auth/auth.service.js']);
+  assert.deepEqual(groups.at(-1).map((x) => x.path), ['src/lonely.js']);
+});
+
+test('groupRelatedFiles handles a cycle and is deterministic', () => {
+  const input = [f('a.js', "import './b.js';"), f('b.js', "import './a.js';")];
+  const once = groupRelatedFiles(input);
+  assert.deepEqual(once.map((g) => g.map((x) => x.path)), [['a.js', 'b.js']]);
+  assert.deepEqual(groupRelatedFiles(input), once); // stable
+});
+
+test('groupRelatedFiles groups non-JS singletons by folder', () => {
+  const groups = groupRelatedFiles([f('b/schema.sql'), f('a/two.js'), f('a/one.js')]);
+  assert.deepEqual(groups.map((g) => g[0].path), ['a/one.js', 'a/two.js', 'b/schema.sql']);
 });
