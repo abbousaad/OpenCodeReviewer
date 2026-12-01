@@ -125,7 +125,11 @@ app, which has two bugs planted against its `BUSINESS_LOGIC.md`.
 - **Cost:** about 266k input tokens for a ~20-file app; the cost showed as
   unavailable (fixed by the pricing work on the current branch).
 
-These lessons are tracked as P1-01, P2-01 to P2-06 and P3-01.
+These lessons are tracked as P1-01, P2-01 to P2-06 and P3-01. P1-01 (the
+benchmark that now measures them) and P3-01 (import-aware batching, which
+fixes the cross-batch false positive above) are **done**; the quantitative
+baseline lives in `benchmark/eval-results/`. The finding-quality lessons
+(P2-01 to P2-06) remain the next focus, now measurable against that baseline.
 
 ## Plan
 
@@ -352,6 +356,8 @@ Quick wins from the first full review come first in this phase.
       remaining (left over from #19).
 - [ ] **P9-06** Start-review form: limit a run to a subfolder of the
       repository (left over from #18).
+- [x] **P9-07** Light/dark theme with a switch on every page, following the
+      system preference and persisting the choice (#32).
 
 ### Phase 10: Evaluation and release (WP8, WP9, contributions 6–8)
 
