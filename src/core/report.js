@@ -24,7 +24,8 @@ export function buildReport({ mode, meta, results, contextWarning, config }) {
   for (const f of findings) counts[f.severity] = (counts[f.severity] || 0) + 1;
 
   const maxSeverity = highestSeverity(findings);
-  const gateFailed = findings.some((f) => meetsGate(f.severity, config.severityGate));
+  const gateFailed = findings.some((f) => f.status !== 'lead' && meetsGate(f.severity, config.severityGate));
+  const leadCount = findings.filter((f) => f.status === 'lead').length;
 
   return {
     mode,
@@ -36,6 +37,7 @@ export function buildReport({ mode, meta, results, contextWarning, config }) {
     counts,
     maxSeverity,
     gateFailed,
+    leadCount,
     status: errors.length ? 'incomplete' : 'complete',
     totalFindings: findings.length,
     usage: priceUsage(sumUsage(results.map(result => result.usage)), config),

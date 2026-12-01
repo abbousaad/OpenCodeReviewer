@@ -22,7 +22,8 @@ const FINDING_SCHEMA = `Return ONLY a JSON object (no prose, no markdown fences)
       "severity": "info|minor|major|critical",
       "category": "bug|security|performance|maintainability|style|logic|architecture",
       "message": "concise description of the problem",
-      "suggestion": "concrete fix or improvement"
+      "suggestion": "concrete fix or improvement",
+      "rule": "id of the project rule this violates (e.g. R3), or null if none"
     }
   ],
   "summary": "one-paragraph overview of the review"
@@ -125,5 +126,8 @@ function normalizeFinding(f, fallbackFiles) {
     category: typeof f.category === 'string' ? f.category : 'general',
     message: f.message,
     suggestion: typeof f.suggestion === 'string' ? f.suggestion : '',
+    rule: typeof f.rule === 'string' ? f.rule : null,
+    // Assigned by our pipeline, never trusted from the model.
+    status: 'blocking',
   };
 }

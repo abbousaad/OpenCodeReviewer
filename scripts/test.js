@@ -11,6 +11,8 @@ import { splitLines } from '../src/core/chunk.js';
 import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
+import { parseFindings } from '../src/core/prompts.js';
+import { buildReport } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
@@ -1717,4 +1719,29 @@ test('benchmark endpoint exposes recall/precision per history entry', { timeout:
   const jan = history.find((h) => h.name === '2026-01-01.json');
   assert.equal(jan.recall, 0.4);
   assert.equal(jan.precision, 0.9);
+});
+
+const gateFailedFor = (findings) =>
+  buildReport({ mode: 'test', meta: {}, results: [{ label: 'x', findings, summary: '' }], config: { severityGate: 'major' } }).gateFailed;
+
+test('normalizeFinding carries rule and defaults status to blocking', () => {
+  const f = parseFindings(JSON.stringify({ findings: [
+    { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', rule: 'R3' },
+  ] }), ['a.js']).findings[0];
+  assert.equal(f.status, 'blocking');
+  assert.equal(f.rule, 'R3');
+});
+
+test('the gate ignores leads but a finding with no status still blocks', () => {
+  const mk = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
+  assert.equal(gateFailedFor([mk({ status: 'lead' })]), false);
+  assert.equal(gateFailedFor([mk({ status: 'blocking' })]), true);
+  assert.equal(gateFailedFor([mk()]), true); // no status -> blocking (backward compat)
+});
+
+test('eval matcher does not credit a lead as a hit', () => {
+  const gt = { vulnerabilities: [{ id: 'B1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [1, 1] }] }], decoys: [] };
+  const f = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
+  assert.deepEqual(matchReport([f({ status: 'lead' })], gt).caughtVulnIds, []);
+  assert.deepEqual(matchReport([f({ status: 'blocking' })], gt).caughtVulnIds, ['B1']);
 });
