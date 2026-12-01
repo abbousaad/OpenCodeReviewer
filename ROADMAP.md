@@ -150,27 +150,33 @@ finding model and coverage data to build on.
 
 ### Phase 1: Benchmark and evaluation harness (WP8, started early)
 
-- [ ] **P1-01** First benchmark case from the todo lab app: the vulnerable
-      version, a fixed version, and a ground-truth file listing the two
-      planted bugs. Today's baseline: 2 of 2 found; 2 of 5 major and critical
-      findings match the ground truth (#30).
+- [x] **P1-01** First benchmark case with baseline numbers: delivered by the
+      shop case (P1-02/P1-04 — 20 vulnerabilities, a chain and 8 decoys) scored
+      by the P1-03 eval. Baseline recorded in `benchmark/eval-results/`
+      (deepseek-flash, N=3: recall 98.3%, precision 63.7%). Supersedes the
+      original todo-lab-app plan.
 - [x] **P1-02** Benchmark layout: one vulnerable app and its fixed version per
       case, each with `BUSINESS_LOGIC.md` and a ground-truth file (file, line
       range, CWE, class, business rule, difficulty). Decoys (safe code that
       looks vulnerable) measure false positives; a checker keeps the ground
       truth equal to the fixed/vulnerable difference. First case: the shop API
       in `benchmark/cases/shop` (#34).
-- [ ] **P1-03** `scripts/eval/`: precision, recall, F1, paired recall,
-      coverage, tokens / cost / time, and stability over N runs (#31).
-      Needs P1-07 (#15).
+- [x] **P1-03** `scripts/eval/`: scans a case's fixed and vulnerable versions
+      blind, credits findings to planted bugs with a deterministic location +
+      severity/category rule (no second model), and reports precision, recall,
+      F1, paired recall, coverage, decoy false positives, tokens / cost / time,
+      and stability over N runs. Results are stored in `benchmark/eval-results/`
+      and shown on a dashboard scoreboard page. First baseline (deepseek-flash,
+      N=3): recall 98.3%, precision 63.7%, F1 77.0%, paired recall 86.7% (#31).
 - [x] **P1-04** Cover the §6 range from basic to advanced: BOLA/BFLA, mass
       assignment, injection with filter/WAF bypass, SSRF, deserialization,
       prototype pollution, race conditions, auth/JWT flaws, business logic
       abuse, multi-step chains.
 - [ ] **P1-05** Each case usable as a whole-repo scan and as a pull request.
 - [ ] **P1-06** Baseline numbers for the current single-agent reviewer,
-      Semgrep and CodeQL. Every later task that changes results reports its
-      delta against this.
+      Semgrep and CodeQL. The reviewer baseline is recorded (P1-03,
+      `benchmark/eval-results/`); the Semgrep and CodeQL comparisons remain.
+      Every later task that changes results reports its delta against this.
 - [x] **P1-07** Headless `scan` command for full-codebase review from the CLI
       (#15), so the eval scripts can run whole-repo scans. Moved from P3-12.
 - [ ] **P1-08** At least one large real-world repository with planted bugs,
@@ -361,10 +367,9 @@ Quick wins from the first full review come first in this phase.
 
 ## Next pull requests
 
-1. **P1-01**, **P1-03** First benchmark case and the eval script, with
-   baseline numbers.
-2. **P2-06** Checking pass for major and critical findings.
-3. **P2-01** to **P2-05** Finding-quality quick wins, each measured on P1-01.
+1. **P2-06** Checking pass for major and critical findings.
+2. **P2-01** to **P2-05** Finding-quality quick wins, each measured on the eval.
+3. **P1-06** Semgrep and CodeQL baselines alongside the recorded reviewer baseline.
 4. **P3-02** Coverage ledger and coverage section in the report.
 5. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
    masking.

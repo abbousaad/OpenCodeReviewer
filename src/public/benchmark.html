@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Benchmark — OpenCodeReviewer</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="theme.js"></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>OpenCodeReviewer</h1>
+        <p class="subtitle">AI code review</p>
+      </div>
+      <nav>
+        <a href="/">Dashboard</a>
+        <a href="/repos.html">Repositories</a>
+        <a href="/benchmark" aria-current="page">Benchmark</a>
+        <a href="/settings.html">Settings</a>
+        <button type="button" id="theme" class="secondary">Theme</button>
+        <button type="button" id="logout" class="secondary">Sign out</button>
+      </nav>
+    </header>
+
+    <main class="wide">
+      <section class="run-head">
+        <div>
+          <div class="title-row">
+            <h2 id="bench-title">Benchmark</h2>
+          </div>
+          <p class="meta" id="bench-meta"></p>
+        </div>
+      </section>
+
+      <div id="empty" class="banner hidden" role="status">
+        No eval results yet. Run <code>node scripts/eval/run.js --case shop</code> to score the reviewer against a benchmark case.
+      </div>
+
+      <section class="stats hidden" id="summary">
+        <div class="stat">
+          <span class="stat-label">Recall</span>
+          <span class="stat-value" id="s-recall">—</span>
+          <span class="stat-note" id="s-recall-note"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Precision</span>
+          <span class="stat-value" id="s-precision">—</span>
+          <span class="stat-note" id="s-precision-note"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">F1</span>
+          <span class="stat-value" id="s-f1">—</span>
+          <span class="stat-note" id="s-f1-note"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Paired recall</span>
+          <span class="stat-value" id="s-paired">—</span>
+          <span class="stat-note">caught on vulnerable, silent on fixed</span>
+        </div>
+      </section>
+
+      <section class="stats hidden" id="summary2">
+        <div class="stat">
+          <span class="stat-label">Coverage</span>
+          <span class="stat-value" id="s-coverage">—</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Decoy FP rate</span>
+          <span class="stat-value" id="s-decoy">—</span>
+          <span class="stat-note" id="s-fixedfa"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Cost</span>
+          <span class="stat-value" id="s-cost">—</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Time</span>
+          <span class="stat-value" id="s-time">—</span>
+        </div>
+      </section>
+
+      <section class="panel hidden" id="vulns-panel">
+        <div class="panel-head">
+          <h2>Vulnerabilities</h2>
+          <span class="hint" id="vulns-count"></span>
+        </div>
+        <div id="vulns"></div>
+      </section>
+
+      <section class="panel hidden" id="alarms-panel">
+        <div class="panel-head">
+          <h2>False alarms</h2>
+          <span class="hint" id="alarms-count"></span>
+        </div>
+        <div id="alarms"></div>
+      </section>
+
+      <section class="panel hidden" id="history-panel">
+        <details>
+          <summary>Recall / precision trend <span class="hint" id="history-count"></span></summary>
+          <ul class="plain" id="history"></ul>
+        </details>
+      </section>
+    </main>
+
+    <script src="common.js"></script>
+    <script src="benchmark.js"></script>
+  </body>
+</html>

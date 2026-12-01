@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -41,6 +42,35 @@ app.use('/api/auth', authRouter);
 app.use('/api', settingsRouter);
 app.use('/api', reviewRouter);
 app.use('/api', reposRouter);
+
+// Read-only benchmark scoreboard: serves the eval harness's results JSON
+// (scripts/eval/run.js writes them). The server never runs an eval.
+const evalResultsDir = () => process.env.EVAL_RESULTS_DIR || path.join(__dirname, '..', 'benchmark', 'eval-results');
+app.get('/api/benchmark', (req, res) => {
+  const dir = evalResultsDir();
+  let results = null;
+  let history = [];
+  try {
+    results = JSON.parse(fs.readFileSync(path.join(dir, 'latest.json'), 'utf8'));
+  } catch { /* no results yet → empty state */ }
+  try {
+    history = fs.readdirSync(dir)
+      .filter((name) => name.endsWith('.json') && name !== 'latest.json')
+      .sort()
+      .map((name) => {
+        // Expose each run's headline metrics so the page can draw a trend.
+        try {
+          const a = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')).aggregate || {};
+          return { name, recall: a.recall?.mean ?? null, precision: a.precision?.mean ?? null };
+        } catch {
+          return { name, recall: null, precision: null };
+        }
+      });
+  } catch { /* no results dir yet */ }
+  res.json({ results, history });
+});
+app.get('/benchmark', (req, res) => res.sendFile(path.join(__dirname, 'public', 'benchmark.html')));
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Answer request errors with JSON instead of Express's HTML page, which shows
