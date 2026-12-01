@@ -29,6 +29,12 @@ const FINDING_SCHEMA = `Return ONLY a JSON object (no prose, no markdown fences)
   "summary": "one-paragraph overview of the review"
 }
 If there are no issues, return {"findings": [], "summary": "..."}.
+Report only defects proven by the code shown. Prefer security findings and violations of the
+documented business rules above generic best-practice advice. When a finding breaks a business
+rule, set "rule" to the id of that rule (for example "R3"); use null only when no rule applies.
+Do not put leads in the findings array: unverified concerns (a control that may live in code not
+shown, such as auth middleware applied at mount), generic hardening no rule or exploit requires,
+and anything resting on an assumed framework version belong in the summary, not as findings.
 Severity guide: critical = exploitable/data-loss/crash; major = likely bug or security risk;
 minor = smaller correctness/maintainability issue; info = nit or suggestion.`;
 

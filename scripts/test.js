@@ -11,7 +11,7 @@ import { splitLines } from '../src/core/chunk.js';
 import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
-import { parseFindings } from '../src/core/prompts.js';
+import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
 import { applyFindingPolicy, isTestFile } from '../src/core/findings.js';
 import { buildReport } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
@@ -1778,4 +1778,15 @@ test('duplicates merge, keeping highest severity and blocking status', () => {
   assert.equal(out[0].status, 'blocking');
   assert.match(out[0].message, /a/);
   assert.match(out[0].message, /b/);
+});
+
+test('skills and prompt carry precision discipline and the rule ask', () => {
+  const web = readFileSync(new URL('../skills/owasp-web-review/SKILL.md', import.meta.url), 'utf8');
+  const api = readFileSync(new URL('../skills/owasp-api-review/SKILL.md', import.meta.url), 'utf8');
+  for (const text of [web, api]) {
+    assert.match(text, /unseen|not shown|applied elsewhere|mount/i);
+    assert.match(text, /lead|do not flag|non-blocking|hardening/i);
+  }
+  const prompt = batchReviewPrompt({ files: [{ path: 'a.js', content: 'x' }], contextText: '- **R1** rule' });
+  assert.match(prompt, /set "rule" to the id/i);
 });
