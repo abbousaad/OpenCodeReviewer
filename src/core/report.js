@@ -9,16 +9,18 @@ const SEVERITY_EMOJI = { critical: '🟥', major: '🟧', minor: '🟨', info: '
  * Aggregate review-unit results into a structured report + markdown.
  * @returns {object} report
  */
-export function buildReport({ mode, meta, results, contextWarning, config }) {
+export function buildReport({ mode, meta, results, contextWarning, config, findings: refined }) {
   const findings = [];
   const summaries = [];
   const errors = [];
 
   for (const r of results) {
-    for (const f of r.findings || []) findings.push(f);
+    if (!refined) for (const f of r.findings || []) findings.push(f);
     if (r.summary) summaries.push({ label: r.label, summary: r.summary });
     if (r.error) errors.push({ label: r.label, error: r.error });
   }
+
+  if (refined) findings.push(...refined);
 
   const counts = { critical: 0, major: 0, minor: 0, info: 0 };
   for (const f of findings) counts[f.severity] = (counts[f.severity] || 0) + 1;

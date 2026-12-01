@@ -5,6 +5,7 @@ import { readContextFile } from './contextFile.js';
 import { resolveWithin } from './match.js';
 import { reviewBatch, runUnits } from './reviewer.js';
 import { buildReport } from './report.js';
+import { refineFindings } from './refine.js';
 
 /**
  * Full-codebase review, shared by dashboard runs and the CLI `scan` command:
@@ -51,8 +52,11 @@ export async function reviewScan(plan, { config, signal, onProgress }) {
 
   const cancelled = Boolean(signal?.aborted);
   const finished = results.filter(Boolean);
+  const contents = Object.fromEntries(batches.flatMap((b) => b.files.map((f) => [f.path, f.content])));
+  const findings = await refineFindings(finished, { files: contents, config, signal });
   return buildReport({
     mode: 'standalone',
+    findings,
     meta: {
       description,
       reviewedFiles: files,

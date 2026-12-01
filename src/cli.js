@@ -8,6 +8,7 @@ import { computePatchUnits } from './core/patch.js';
 import { readContextFile } from './core/contextFile.js';
 import { reviewDiffUnit, runUnits } from './core/reviewer.js';
 import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
+import { refineFindings } from './core/refine.js';
 import { buildReport, writeReportFiles, renderMarkdown, truncationWarning } from './core/report.js';
 import { planScan, resolveSubdir, reviewScan } from './core/scan.js';
 
@@ -82,8 +83,11 @@ async function ciMode(repoRoot, options, config) {
     results = await runUnits(runnable, { concurrency: config.concurrency, onProgress: logProgress });
   }
 
+  // The diff path holds no full-file contents, so the checker leaves findings blocking.
+  const findings = await refineFindings(results, { files: {}, config });
   const report = buildReport({
     mode: 'ci',
+    findings,
     meta: { description: ctx.description, kind: ctx.kind, changedFiles: files, truncatedFiles },
     results,
     contextWarning: context.warning,

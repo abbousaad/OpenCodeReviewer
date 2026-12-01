@@ -56,8 +56,15 @@ if (args[1] === '--help') {
 const prompt = require('node:fs').readFileSync(0, 'utf8');
 if (args.includes('--standalone') !== standalone) process.exit(2);
 if (args[args.indexOf('--format') + 1] !== 'json') process.exit(2);
+const agent = args[args.indexOf('--agent') + 1];
+if (agent === 'check') {
+  // The checking pass: MOCK_CHECK is the verdict (default confirmed, so blocking findings stay blocking).
+  const text = JSON.stringify({ verdict: process.env.MOCK_CHECK || 'confirmed', line: 1, reason: 'ok' });
+  console.log(JSON.stringify({ type: 'text', part: { text } }));
+  process.exit(0);
+}
 // Reviews run as the tool-less "review" agent from opencode.json.
-if (args[args.indexOf('--agent') + 1] !== 'review') process.exit(2);
+if (agent !== 'review') process.exit(2);
 // The prompt must arrive on stdin, never as an argument.
 if (args.indexOf('-m') !== args.length - 2) process.exit(2);
 const model = args.at(-1);
@@ -99,7 +106,8 @@ if (reply === 'malformed' || (reply === 'retry-major' && !prompt.includes('OUTPU
   const severity = reply === 'retry-major' ? 'major' : ['major', 'minor'].includes(reply) ? reply : null;
   const message = model + (prompt.includes('OUTSIDE_CONTEXT') ? ' leaked context' : '');
   const text = JSON.stringify({
-    findings: severity ? [{ severity, message }] : [],
+    findings: process.env.MOCK_FINDINGS ? JSON.parse(process.env.MOCK_FINDINGS)
+      : severity ? [{ severity, message, category: 'security' }] : [],
     summary: 'Ownership check unverified in this fixture.',
   });
   emit('text', { text: text.slice(0, 7) });
@@ -644,6 +652,32 @@ test('CI --dry-run lists the batches a real run reviews without calling the mode
   assert.equal(real.status, 0, real.stderr);
   const reviewed = [...real.stdout.matchAll(/\[\d+\/\d+ done\] (.+) — /g)].map((m) => m[1]).sort();
   assert.deepEqual(reviewed, planned.map((m) => m[1]).sort());
+});
+
+test('scan demotes style findings and unconfirmed security findings to leads', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'app.js'), 'export const app = true;\n');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: {
+      ...env,
+      REPORT_DIR: reports,
+      MOCK_STANDALONE: '0',
+      MOCK_CHECK: 'unconfirmed',
+      MOCK_FINDINGS: JSON.stringify([
+        { severity: 'major', file: 'app.js', line: 1, category: 'security', message: 'auth missing' },
+        { severity: 'major', file: 'app.js', line: 40, category: 'style', message: 'naming' },
+      ]),
+    },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.equal(report.gateFailed, false);
+  assert.ok(report.leadCount >= 2);
+  assert.ok(report.findings.every((f) => f.status === 'lead'));
 });
 
 test('scan reviews the whole repository like a dashboard run, with --path and --dry-run', { timeout: 30000 }, async (t) => {
