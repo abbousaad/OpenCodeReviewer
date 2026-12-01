@@ -64,5 +64,8 @@ sits beside the old ones for a before/after comparison. View the trend at
 | Date | Model | N | Recall | Precision | F1 | Paired | Decoy FP | Fixed FAs |
 |---|---|---|---|---|---|---|---|---|
 | 2026-12-01 | deepseek-flash | 1 | 95.0% | 55.8% | 70.3% | 75.0% | 12.5% | 17 |
+| 2026-12-01 | deepseek-flash | 3 | 98.3% (95–100) | 63.7% (56–75) | 77.0% | 86.7% | 12.5% | 23 |
+
+Observation: recall is stable (sd 0.024); precision is the volatile axis (sd 0.082) — run-to-run noise drives most of the variance.
 
 (Update this table as runs land; the JSON snapshots are the source of truth.)
