@@ -60,8 +60,8 @@ summary. This includes:
 **Do not speculate.** No blocking finding may rest on "if the service...",
 "could potentially", or on a framework version not in evidence. Do not assume
 Express 4 behavior (for example an unhandled rejected promise) when the
-dependency manifest or code does not show it; check the declared version and
-runtime first. If the claim depends on something you were not shown, it is a
+dependency manifest or code does not show it; if the framework/runtime version
+is not shown in the batch, do not assume it. If the claim depends on something you were not shown, it is a
 lead, not a finding.
 
 Keep coverage gaps and speculative issues out of the findings array. Use a

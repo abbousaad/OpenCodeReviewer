@@ -22,18 +22,31 @@ export function applyFindingPolicy(findings, { securityOnly = true, dupWindow = 
   });
   demoted.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
 
-  const out = [];
-  let prev = null; // last input finding folded into the tail group
+  // Merge same-file, same-category findings whose line is within dupWindow of
+  // the group's FIRST line (bounded, so chains cannot drift). The group is
+  // represented by its highest-severity member (blocking, then earliest, on ties).
+  const groups = [];
+  const open = new Map(); // `${file}\0${category}` -> current group
   for (const f of demoted) {
-    const tail = out[out.length - 1];
-    if (tail && prev && tail.file === f.file && Math.abs(f.line - prev.line) <= dupWindow) {
-      if (rank(f.severity) > rank(tail.severity)) tail.severity = f.severity;
-      if (f.status === 'blocking') tail.status = 'blocking';
-      if (f.message && !tail._messages.includes(f.message)) tail._messages.push(f.message);
+    const key = `${f.file}\0${f.category}`;
+    const g = open.get(key);
+    if (g && f.line != null && g.firstLine != null && Math.abs(f.line - g.firstLine) <= dupWindow) {
+      g.members.push(f);
     } else {
-      out.push({ ...f, _messages: f.message ? [f.message] : [] });
+      const ng = { firstLine: f.line, members: [f] };
+      groups.push(ng);
+      open.set(key, ng);
     }
-    prev = f;
   }
-  return out.map(({ _messages, ...f }) => ({ ...f, message: _messages.join(' / ') }));
+  return groups.map(({ members }) => {
+    let rep = members[0];
+    for (const m of members) {
+      const better = rank(m.severity) - rank(rep.severity) || (m.status === 'blocking') - (rep.status === 'blocking');
+      if (better > 0) rep = m;
+    }
+    const messages = [];
+    for (const m of members) if (m.message && !messages.includes(m.message)) messages.push(m.message);
+    const status = members.some((m) => m.status === 'blocking') ? 'blocking' : 'lead';
+    return { ...rep, status, message: messages.join(' / ') };
+  });
 }

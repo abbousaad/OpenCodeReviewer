@@ -119,32 +119,49 @@ export function renderMarkdown(report) {
   if (report.errors.length) {
     lines.push(`**Review incomplete.** Failed batches: ${report.errors.length}.`);
   }
+  const blocking = report.findings.filter((f) => f.status !== 'lead');
+  const leads = report.findings.filter((f) => f.status === 'lead');
+  const bc = { critical: 0, major: 0, minor: 0, info: 0 };
+  for (const f of blocking) bc[f.severity] = (bc[f.severity] || 0) + 1;
   if (!report.errors.length || report.totalFindings) {
     const scope = report.errors.length ? ' in completed batches' : '';
     lines.push(
-      `Found **${report.totalFindings}** finding(s)${scope}. ` +
-        `${report.counts.critical} critical, ${report.counts.major} major, ` +
-        `${report.counts.minor} minor, ${report.counts.info} info.`
+      `Found **${blocking.length}** finding(s)${scope}. ` +
+        `${bc.critical} critical, ${bc.major} major, ${bc.minor} minor, ${bc.info} info.` +
+        (leads.length ? ` Plus ${leads.length} lead(s), not blocking.` : '')
     );
   }
   lines.push('');
 
-  if (report.findings.length) {
-    lines.push(`## Findings`);
-    lines.push('');
-    for (const f of report.findings) {
+  const renderList = (list) => {
+    for (const f of list) {
       const emoji = SEVERITY_EMOJI[f.severity] || '•';
       const loc = f.line ? `${f.file}:${f.line}` : f.file;
       lines.push(`### ${emoji} [${f.severity}] ${loc} — ${f.category}`);
       lines.push('');
       lines.push(f.message);
+      if (f.checkedReason) {
+        lines.push('');
+        lines.push(`**Checker:** ${f.checkedReason}`);
+      }
       if (f.suggestion) {
         lines.push('');
         lines.push(`**Suggestion:** ${f.suggestion}`);
       }
       lines.push('');
     }
-  } else if (!report.errors.length) {
+  };
+  if (blocking.length) {
+    lines.push(`## Findings`);
+    lines.push('');
+    renderList(blocking);
+  }
+  if (leads.length) {
+    lines.push(`## Leads (not blocking)`);
+    lines.push('');
+    renderList(leads);
+  }
+  if (!report.findings.length && !report.errors.length) {
     lines.push('No issues found. ✅');
     lines.push('');
   }

@@ -14,7 +14,7 @@ import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } fro
 import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
 import { applyFindingPolicy, isTestFile } from '../src/core/findings.js';
 import { checkFindings } from '../src/core/checker.js';
-import { buildReport } from '../src/core/report.js';
+import { buildReport, renderMarkdown } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
@@ -1807,6 +1807,13 @@ test('normalizeFinding carries rule and defaults status to blocking', () => {
   assert.equal(f.rule, 'R3');
 });
 
+test('normalizeFinding ignores a model-supplied status', () => {
+  const f = parseFindings(JSON.stringify({ findings: [
+    { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'lead' },
+  ] }), ['a.js']).findings[0];
+  assert.equal(f.status, 'blocking');
+});
+
 test('the gate ignores leads but a finding with no status still blocks', () => {
   const mk = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
   assert.equal(gateFailedFor([mk({ status: 'lead' })]), false);
@@ -1852,6 +1859,44 @@ test('duplicates merge, keeping highest severity and blocking status', () => {
   assert.equal(out[0].status, 'blocking');
   assert.match(out[0].message, /a/);
   assert.match(out[0].message, /b/);
+});
+
+test('different-category findings never merge, so a real finding keeps its identity', () => {
+  const out = applyFindingPolicy([
+    FP({ line: 10, category: 'style', severity: 'minor', message: 'nit' }),
+    FP({ line: 12, category: 'security', severity: 'major', message: 'real' }),
+  ]);
+  assert.equal(out.length, 2);
+  const sec = out.find((f) => f.category === 'security');
+  assert.equal(sec.line, 12);
+  assert.equal(sec.status, 'blocking');
+});
+
+test('merged duplicates take line/category/suggestion from the highest-severity member', () => {
+  const out = applyFindingPolicy([
+    FP({ line: 10, severity: 'minor', suggestion: 'low', rule: 'R1', message: 'a' }),
+    FP({ line: 12, severity: 'critical', suggestion: 'high', rule: 'R2', message: 'b' }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].line, 12);
+  assert.equal(out[0].severity, 'critical');
+  assert.equal(out[0].suggestion, 'high');
+  assert.equal(out[0].rule, 'R2');
+});
+
+test('markdown separates leads and the severity line counts blocking only', () => {
+  const mk = (o) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...o });
+  const report = buildReport({ mode: 'test', meta: {}, results: [{ label: 'x', summary: '', findings: [
+    mk({ message: 'REAL', status: 'blocking' }),
+    mk({ message: 'LEADONLY', severity: 'critical', status: 'lead', line: 5 }),
+  ] }], config: { severityGate: 'major' } });
+  const md = renderMarkdown(report);
+  assert.match(md, /Found \*\*1\*\* finding\(s\)/);
+  assert.match(md, /0 critical, 1 major/);
+  assert.match(md, /## Leads \(not blocking\)/);
+  assert.ok(md.indexOf('REAL') < md.indexOf('## Leads (not blocking)'));
+  assert.ok(md.indexOf('LEADONLY') > md.indexOf('## Leads (not blocking)'));
+  assert.equal(report.counts.critical, 1); // data shape unchanged
 });
 
 test('skills and prompt carry precision discipline and the rule ask', () => {
@@ -1909,6 +1954,13 @@ test('checkFindings demotes unconfirmed, keeps confirmed, and is fail-safe', asy
   assert.deepEqual(mixed, [lead, minor]); // leads and below-gate findings are not re-checked
   const onError = await runChecker([blocking], files, 'CRASH');
   assert.equal(onError[0].status, 'blocking'); // fail-safe
+});
+
+test('checkFindings keeps a finding blocking when the checker reply is unparseable', async () => {
+  const files = { 'a.js': 'export const x=1;\n' };
+  const blocking = { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'blocking' };
+  const out = await runChecker([blocking], files, 'not json');
+  assert.equal(out[0].status, 'blocking');
 });
 
 test('run page separates leads from blocking findings', () => {
