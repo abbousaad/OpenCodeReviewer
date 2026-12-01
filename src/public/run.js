@@ -120,6 +120,7 @@ function renderFindings() {
     ? `${shown.length}`
     : `${shown.length} of ${report.findings.length}`;
 
+  $('leads-panel').classList.add('hidden');
   if (!report.findings.length) {
     $('findings').innerHTML = `<p class="empty">${report.errors.length || run.status === 'cancelled'
       ? 'No findings in the batches that were reviewed.' : 'No issues found.'}</p>`;
@@ -129,25 +130,42 @@ function renderFindings() {
     $('findings').innerHTML = '<p class="empty">No findings match the filters.</p>';
     return;
   }
+  const { blocking, leads } = splitByStatus(shown);
+  $('findings').innerHTML = blocking.length ? renderFileGroups(blocking) : '<p class="empty">No blocking findings.</p>';
+  $('leads-panel').classList.toggle('hidden', !leads.length);
+  $('leads-count').textContent = `${leads.length}`;
+  $('leads').innerHTML = renderFileGroups(leads, true);
+}
+
+// Leads are findings the checking pass or policy downgraded; they never gate.
+function splitByStatus(list) {
+  const blocking = [], leads = [];
+  for (const f of list) (f.status === 'lead' ? leads : blocking).push(f);
+  return { blocking, leads };
+}
+
+function renderFileGroups(list, isLead = false) {
   const byFile = new Map();
-  for (const f of shown) {
+  for (const f of list) {
     const key = f.file || '(no file)';
     if (!byFile.has(key)) byFile.set(key, []);
     byFile.get(key).push(f);
   }
-  $('findings').innerHTML = [...byFile].map(([file, list]) => `
+  return [...byFile].map(([file, list]) => `
     <details class="file" open>
       <summary><span class="file-name">${escapeHtml(file)}</span>
         <span class="file-chips">${severityChips(countBySeverity(list), { compact: true })}</span></summary>
       ${list.map((f) => `
-        <div class="finding ${f.severity}">
+        <div class="finding ${f.severity}${isLead ? ' lead' : ''}">
           <div class="finding-head">
             <span class="sev">${f.severity}</span>
             ${f.line ? `<span class="loc">line ${escapeHtml(f.line)}</span>` : ''}
             ${f.category ? `<span class="cat">${escapeHtml(f.category)}</span>` : ''}
+            ${isLead && f.rule ? `<span class="cat">rule: ${escapeHtml(f.rule)}</span>` : ''}
           </div>
           <div class="msg">${escapeHtml(f.message)}</div>
           ${f.suggestion ? `<div class="sug"><span class="faint">fix ›</span> ${escapeHtml(f.suggestion)}</div>` : ''}
+          ${isLead && f.checkedReason ? `<div class="sug"><span class="faint">why a lead ›</span> ${escapeHtml(f.checkedReason)}</div>` : ''}
         </div>`).join('')}
     </details>`).join('');
 }

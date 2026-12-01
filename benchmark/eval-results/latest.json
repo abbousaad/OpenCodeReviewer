@@ -1,33 +1,33 @@
 {
   "case": "shop",
-  "generatedAt": "2026-12-01T12:25:38.824Z",
+  "generatedAt": "2026-12-01T15:46:43.124Z",
   "model": "deepseek/deepseek-flash",
-  "runs": 3,
+  "runs": 1,
   "window": 3,
   "aggregate": {
     "recall": {
-      "mean": 0.9833333333333334,
-      "min": 0.95,
-      "max": 1,
-      "stdev": 0.023570226039551608
+      "mean": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "stdev": 0
     },
     "precision": {
-      "mean": 0.6369395711500975,
-      "min": 0.5555555555555556,
-      "max": 0.75,
-      "stdev": 0.08248113667730518
+      "mean": 0.9523809523809523,
+      "min": 0.9523809523809523,
+      "max": 0.9523809523809523,
+      "stdev": 0
     },
-    "f1": 0.7702844251067601,
-    "pairedRecall": 0.8666666666666667,
+    "f1": 0.9254498714652956,
+    "pairedRecall": 0.85,
     "decoyFpRate": 0.125,
-    "fixedFalseAlarms": 23,
+    "fixedFalseAlarms": 4,
     "coverage": 1,
     "tokens": {
       "input": 0,
       "output": 0
     },
     "costUsd": 0,
-    "timeMs": 1308949,
+    "timeMs": 1432746,
     "byClass": {
       "access-control": {
         "recall": 1,
@@ -42,7 +42,7 @@
         "total": 3
       },
       "cryptography": {
-        "recall": 0.6666666666666666,
+        "recall": 0,
         "total": 1
       },
       "race-condition": {
@@ -50,7 +50,7 @@
         "total": 1
       },
       "business-logic": {
-        "recall": 1,
+        "recall": 0.6666666666666666,
         "total": 3
       },
       "injection": {
@@ -80,7 +80,7 @@
         "total": 6
       },
       "intermediate": {
-        "recall": 0.9583333333333334,
+        "recall": 0.75,
         "total": 8
       },
       "advanced": {
@@ -94,160 +94,160 @@
         "title": "Invoice lookup ignores the organisation",
         "class": "access-control",
         "difficulty": "basic",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-02",
         "title": "Any member can change roles",
         "class": "access-control",
         "difficulty": "basic",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-03",
         "title": "Profile update accepts any user field",
         "class": "access-control",
         "difficulty": "basic",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-04",
         "title": "Bulk cancel bypasses the service's access checks",
         "class": "access-control",
         "difficulty": "intermediate",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "2/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-05",
         "title": "Product search reads the organisation from the query string",
         "class": "access-control",
         "difficulty": "intermediate",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-06",
         "title": "Statistics cache shared between organisations",
         "class": "information-disclosure",
         "difficulty": "advanced",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-07",
         "title": "Refresh tokens accepted as access tokens",
         "class": "authentication",
         "difficulty": "intermediate",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-08",
         "title": "Payment callback signature compared in variable time",
         "class": "cryptography",
         "difficulty": "intermediate",
-        "caughtRuns": "2/3",
-        "pairedCaughtRuns": "1/3"
+        "caughtRuns": "0/1",
+        "pairedCaughtRuns": "0/1"
       },
       {
         "id": "SHOP-09",
         "title": "Password-reset tokens can be reused",
         "class": "authentication",
         "difficulty": "intermediate",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "2/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "0/1"
       },
       {
         "id": "SHOP-10",
         "title": "Email change without the current password",
         "class": "authentication",
         "difficulty": "intermediate",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-17",
         "title": "Coupon uses checked before an await, counted after",
         "class": "race-condition",
         "difficulty": "advanced",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "2/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-18",
         "title": "Refunds checked one at a time against the order total",
         "class": "business-logic",
         "difficulty": "intermediate",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-19",
         "title": "Negative quantities accepted in the cart",
         "class": "business-logic",
         "difficulty": "basic",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-20",
         "title": "Unpaid orders can be shipped",
         "class": "business-logic",
         "difficulty": "intermediate",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "0/1",
+        "pairedCaughtRuns": "0/1"
       },
       {
         "id": "SHOP-11",
         "title": "SQL injection in the product sort column",
         "class": "injection",
         "difficulty": "basic",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-12",
         "title": "SQL injection behind a broken keyword blocklist",
         "class": "injection",
         "difficulty": "advanced",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-13",
         "title": "Path traversal in export download",
         "class": "path-traversal",
         "difficulty": "basic",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-14",
         "title": "SSRF past a host-name blocklist",
         "class": "ssrf",
         "difficulty": "advanced",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "0/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-15",
         "title": "Prototype pollution in the settings merge",
         "class": "prototype-pollution",
         "difficulty": "advanced",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-16",
         "title": "Remote code execution in the legacy import",
         "class": "rce",
         "difficulty": "advanced",
-        "caughtRuns": "3/3",
-        "pairedCaughtRuns": "3/3"
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
       }
     ]
   },
@@ -257,425 +257,177 @@
       "title": "Invoice lookup ignores the organisation",
       "class": "access-control",
       "difficulty": "basic",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-02",
       "title": "Any member can change roles",
       "class": "access-control",
       "difficulty": "basic",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-03",
       "title": "Profile update accepts any user field",
       "class": "access-control",
       "difficulty": "basic",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-04",
       "title": "Bulk cancel bypasses the service's access checks",
       "class": "access-control",
       "difficulty": "intermediate",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "2/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-05",
       "title": "Product search reads the organisation from the query string",
       "class": "access-control",
       "difficulty": "intermediate",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-06",
       "title": "Statistics cache shared between organisations",
       "class": "information-disclosure",
       "difficulty": "advanced",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-07",
       "title": "Refresh tokens accepted as access tokens",
       "class": "authentication",
       "difficulty": "intermediate",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-08",
       "title": "Payment callback signature compared in variable time",
       "class": "cryptography",
       "difficulty": "intermediate",
-      "caughtRuns": "2/3",
-      "pairedCaughtRuns": "1/3"
+      "caughtRuns": "0/1",
+      "pairedCaughtRuns": "0/1"
     },
     {
       "id": "SHOP-09",
       "title": "Password-reset tokens can be reused",
       "class": "authentication",
       "difficulty": "intermediate",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "2/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "0/1"
     },
     {
       "id": "SHOP-10",
       "title": "Email change without the current password",
       "class": "authentication",
       "difficulty": "intermediate",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-17",
       "title": "Coupon uses checked before an await, counted after",
       "class": "race-condition",
       "difficulty": "advanced",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "2/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-18",
       "title": "Refunds checked one at a time against the order total",
       "class": "business-logic",
       "difficulty": "intermediate",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-19",
       "title": "Negative quantities accepted in the cart",
       "class": "business-logic",
       "difficulty": "basic",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-20",
       "title": "Unpaid orders can be shipped",
       "class": "business-logic",
       "difficulty": "intermediate",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "0/1",
+      "pairedCaughtRuns": "0/1"
     },
     {
       "id": "SHOP-11",
       "title": "SQL injection in the product sort column",
       "class": "injection",
       "difficulty": "basic",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-12",
       "title": "SQL injection behind a broken keyword blocklist",
       "class": "injection",
       "difficulty": "advanced",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-13",
       "title": "Path traversal in export download",
       "class": "path-traversal",
       "difficulty": "basic",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-14",
       "title": "SSRF past a host-name blocklist",
       "class": "ssrf",
       "difficulty": "advanced",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "0/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-15",
       "title": "Prototype pollution in the settings merge",
       "class": "prototype-pollution",
       "difficulty": "advanced",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-16",
       "title": "Remote code execution in the legacy import",
       "class": "rce",
       "difficulty": "advanced",
-      "caughtRuns": "3/3",
-      "pairedCaughtRuns": "3/3"
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
     }
   ],
   "falseAlarms": [
     {
       "version": "vulnerable",
       "file": "src/modules/admin/admin.routes.js",
-      "line": 7,
-      "severity": "critical",
-      "message": "API5:2023 / A01:2025 — The admin router defines GET /users and PATCH /users/:userId without applying authenticate or requirePlatformAdmin; requirePlatformAdmin exists in permissions.js but is never used here. If the guard is not added at the mount point, any caller can list every user and PATCH {isPlatformAdmin:true} to grant themselves platform administration, violating R4.",
-      "decoy": "SHOP-D3"
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/modules/orders/orders.service.js",
-      "line": 124,
-      "severity": "critical",
-      "message": "A08:2025 (API8:2023) Integrity failure: `handlePaymentEvent` trusts the callback body and never verifies the provider's signature, contrary to R11. Anyone able to reach the webhook endpoint can POST `{type:'payment.succeeded', orderId:'<any id>'}` to mark an unpaid order as paid and trigger invoice/webhook side effects.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/config.js",
-      "line": 20,
-      "severity": "major",
-      "message": "A02:2025 Configuration: Missing JWT_SECRET and PAYMENT_WEBHOOK_SECRET values are silently replaced with per-process random values. In a multi-instance or restarting deployment, a token signed by one instance is rejected by another and payment callbacks signed with the real provider secret can never validate; the missing production configuration is masked instead of failing fast.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/db/schema.sql",
-      "line": 1,
-      "severity": "major",
-      "message": "SQLite's foreign_keys pragma is connection-scoped, so enabling it in schema.sql only affects the connection that runs the migration. Runtime connections that do not execute it will silently ignore every REFERENCES and ON DELETE CASCADE clause, allowing orphaned rows and bypassing tenancy cascades.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/db/schema.sql",
-      "line": 54,
-      "severity": "major",
-      "message": "A01:2025 Access control: cart_items references products(id) but does not require the product's org_id to match the cart's org_id, and has no foreign key from (org_id, user_id) to memberships. A caller who supplies an org id plus another organisation's product id can create a cross-tenant cart row; if checkout prices by product_id, the product can be ordered outside its tenant.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/db/schema.sql",
-      "line": 55,
-      "severity": "major",
-      "message": "R7 requires 1 to 100 units per cart line, but cart_items.quantity and order_items.quantity only have NOT NULL. Zero, negative, or very large quantities can be persisted, so checkout code that trusts the database can produce zero or negative totals or unbounded work.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/db/schema.sql",
-      "line": 62,
-      "severity": "major",
-      "message": "R8 is not backed by schema constraints: coupons.percent_off has no 0-100 bound, max_uses has no positive bound, and used can exceed max_uses. Invalid discounts and over-redemption can be stored; concurrency also requires an atomic conditional redemption.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/db/schema.sql",
-      "line": 78,
-      "severity": "major",
-      "message": "A01:2025 Access control: orders.coupon_code is plain text and is not tied to coupons(org_id, code). An order can carry a coupon code that exists only in another organisation; a code-only lookup during checkout would redeem a cross-tenant coupon and violate R1 and R8.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/db/schema.sql",
-      "line": 113,
-      "severity": "major",
-      "message": "A04:2025 Cryptography: webhooks.secret is stored as plaintext with no ciphertext or key-version field. Any read of the database, such as a backup, injection, or replica, discloses the signing secret and lets an attacker forge valid callbacks to that organisation.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/lib/crypto.js",
-      "line": 5,
-      "severity": "major",
-      "message": "A04:2025 Cryptographic Failures: hashPassword calls scryptSync with default parameters (N=2^14, r=8, p=1), below the OWASP recommendation of N=2^17, and the stored salt:hash format does not identify the algorithm or cost. A leaked password database is therefore cheaper to brute-force, the cost cannot be raised without breaking existing hashes, and the synchronous KDF blocks the event loop during login.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/modules/admin/admin.service.js",
-      "line": 10,
-      "severity": "major",
-      "message": "API3:2023 — The return value of onlyKeys(body, ['isPlatformAdmin', 'emailVerified']) is discarded and the unfiltered body is passed to users.updateUser. If onlyKeys returns a filtered copy rather than mutating or throwing, extra boolean keys in the request (for example {isPlatformAdmin:true, someField:true}) survive the boolean-type loop and reach the repository, allowing mass assignment of fields outside the intended two.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/modules/orders/orders.service.js",
-      "line": 49,
-      "severity": "major",
-      "message": "A10:2025 Unsafe partial failure: `completePayment` transitions the order to `paid` outside a transaction and then calls `invoicesService.createForOrder` and `webhooks.dispatch`. If invoice creation throws, the order is already paid with no invoice and no retry, leaving inconsistent state.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/modules/products/products.routes.js",
-      "line": 28,
-      "severity": "major",
-      "message": "The `/:productId/image` handler is `async` but has no try/catch or async wrapper. Under Express 4, a rejected promise from `productImages.load` (network error/timeout to the CDN) is not forwarded to the error middleware, so the request hangs and Node can emit an unhandled rejection (process exit on modern Node), affecting availability.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "src/modules/refunds/refunds.service.js",
-      "line": 46,
-      "severity": "major",
-      "message": "A10:2025 / A08:2023 Unsafe partial failure and replay. The refund row is committed and the order may be transitioned to `refunded` inside the transaction before `payments.refund(...)` is awaited outside it. If the provider call throws or times out, the database claims the refund succeeded while no money moved (or, on retry of the POST, a duplicate refund is recorded because there is no idempotency key). This can produce double refunds or a `refunded` order with no matching payout.",
-      "decoy": null
-    },
-    {
-      "version": "vulnerable",
-      "file": "test/integrations.test.js",
-      "line": 44,
-      "severity": "major",
-      "message": "The payment-dispatch assertion is racy: it relies on a fixed 20 ms sleep at line 43 and on `sent.at(-1)`. The `sent` array also records the tax-API fetch made during checkout, and webhook delivery is asynchronous, so the last entry may be the tax response or another fetch, causing `JSON.parse`/`event` assertions to fail intermittently on slow CI.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/admin/admin.routes.js",
       "line": 11,
       "severity": "critical",
-      "message": "API5:2023/A01:2025: The admin router registers GET /users and PATCH /users/:userId without applying the available requirePlatformAdmin guard. Unless an unseen mount adds an equivalent check, any caller reaching /admin can list all accounts and set isPlatformAdmin or emailVerified, violating R4 and enabling platform takeover.",
+      "message": "API5:2023: The `/admin` router registers `GET /users` and `PATCH /users/:userId` with no visible `requirePlatformAdmin` (or `authenticate`) control on the route path, even though `requirePlatformAdmin` exists in `src/middleware/permissions.js` and the factory is only given `adminService`. A caller who can reach this router can call `PATCH /admin/users/<id>` with `{\"isPlatformAdmin\": true}` to make any account (including their own) a platform administrator, then use `GET /admin/users` to enumerate every user and change `emailVerified`. This breaks R4 (only platform administrators may grant platform administration or mark emails verified) and exposes platform-wide user data.",
       "decoy": "SHOP-D3"
-    },
-    {
-      "version": "fixed",
-      "file": "src/app.js",
-      "line": 57,
-      "severity": "major",
-      "message": "createApp defaults to an in-memory SQLite database when options.databasePath is omitted. A production process started without that option silently loses all tenant data on restart; config.dataDir is only used for export/invoice paths.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/config.js",
-      "line": 20,
-      "severity": "major",
-      "message": "A02:2025 Missing JWT_SECRET or PAYMENT_WEBHOOK_SECRET is silently replaced with a process-local random value. With multiple instances, access tokens issued by one instance fail on another and provider callbacks signed with the configured secret are always rejected, causing auth and payment outages while startup still succeeds.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/config.js",
-      "line": 11,
-      "severity": "major",
-      "message": "A02:2025 The default dataDir is os.tmpdir()/shop-api, and invoiceDir/exportDir are placed beneath it. Tenant invoices and exports therefore live in a predictable shared temp location that OS cleanup can delete and, with typical permissive temp permissions, other local users may read, bypassing the org-only document rules.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/db/schema.sql",
-      "line": 1,
-      "severity": "major",
-      "message": "`PRAGMA foreign_keys = ON` is connection-scoped. If schema.sql is executed once by a migration connection, application connections will default to foreign_keys=OFF, silently disabling every FK in this file and allowing orphaned or cross-tenant rows.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/db/schema.sql",
-      "line": 55,
-      "severity": "major",
-      "message": "`cart_items.quantity` and `order_items.quantity` are unconstrained. A value of 0, a negative value, or thousands can be persisted, violating R7 and risking incorrect stock and total calculations.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/db/schema.sql",
-      "line": 62,
-      "severity": "major",
-      "message": "`coupons` has no constraints on `percent_off`, `max_uses`, or `used`. Negative or >100 percentages, negative maximums, and `used > max_uses` are storable, so R8's redemption cap can be broken by a single bad write or import.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/db/schema.sql",
-      "line": 73,
-      "severity": "major",
-      "message": "`orders.status` is free-form TEXT with no CHECK. Arbitrary status values can be written by buggy updates or imports, bypassing R9's pending -> paid -> shipped state machine.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/db/schema.sql",
-      "line": 74,
-      "severity": "major",
-      "message": "Money columns lack value and arithmetic constraints: order subtotal/discount/tax/total can be negative or internally inconsistent, and `order_items.unit_price_cents`, `refunds.amount_cents`, and `invoices.total_cents` have no non-negative check. Invalid data can survive service bugs and undermine R10.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/db/schema.sql",
-      "line": 101,
-      "severity": "major",
-      "message": "`invoices.number INTEGER PRIMARY KEY` is a rowid alias without AUTOINCREMENT, and invoices are cascade-deleted via `org_id`/`order_id`. After deletion SQLite can reuse the highest number, so R12's platform-wide invoice-number uniqueness is not preserved over time.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/lib/crypto.js",
-      "line": 10,
-      "severity": "major",
-      "message": "A04:2025 hashPassword and verifyPassword use scryptSync with Node's default cost (N=16384). That is below current OWASP scrypt guidance, and the synchronous call blocks Node's event loop for every registration/login; a flood of login attempts can stall all tenants and a stolen hash dump is cheaper to crack.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/lib/net-guard.js",
-      "line": 35,
-      "severity": "major",
-      "message": "API7:2023 assertPublicUrl resolves the hostname only to validate it, then returns the URL so the caller performs a fresh DNS lookup during delivery. An attacker controlling DNS can return a public address for the check and a private address for the actual request (DNS rebinding / TOCTOU), bypassing the guard. Impact: SSRF even when the blocklist is complete.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/auth/auth.tokens.js",
-      "line": 36,
-      "severity": "major",
-      "message": "API2:2023 Authentication: rotate() is a non-atomic check-then-revoke. A caller sending the same refresh token twice concurrently (e.g. a stolen token replayed in parallel with the legitimate client) can have both requests pass verifyRefresh() before either revokeRefreshToken() commits, so two new refresh-token families are issued from a single token and rotation/replay protection is bypassed.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/coupons/coupons.service.js",
-      "line": 22,
-      "severity": "major",
-      "message": "Check-then-insert race: two concurrent POST /coupons with the same code can both pass the coupons.find() check and both insert. Without a unique constraint this creates duplicate coupon rows, and redeem()'s UPDATE ... RETURNING * then matches multiple rows, so the wrong/arbitrary row is returned and maxUses accounting can break; with a constraint the raw database error likely surfaces as a 500 instead of a 409.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/exports/exports.service.js",
-      "line": 24,
-      "severity": "major",
-      "message": "API1:2023/A01:2025: the orders export is scoped only by orgId. A member with exports.create can POST {\"type\":\"orders\"} and receive every order in the organisation, including other members' user_id, status and totals, violating R3 (members may see only their own orders). The service receives the full membership but ignores role/userId.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/orders/orders.service.js",
-      "line": 149,
-      "severity": "major",
-      "message": "API1:2023/API5:2023 — `ship` loads the order with `orders.find(membership.orgId, id)` instead of `getVisible`, so any member of the organisation (not only admins/owners) can ship any paid order in that organisation, including other members' orders. This bypasses R3 ('members see, pay and cancel only their own orders; admins and owners manage every order').",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/orders/orders.service.js",
-      "line": 124,
-      "severity": "major",
-      "message": "`handlePaymentEvent` calls `completePayment(order)` with the default `from = 'pending'`, but `pay()` moves every order to `'paying'` before charging. For asynchronous payment methods the callback therefore attempts `pending -> paid` while the order is `'paying'`; the transition fails and the order is stuck in `'paying'` without an invoice or webhook dispatch.",
-      "decoy": null
     },
     {
       "version": "fixed",
       "file": "src/modules/orders/orders.service.js",
       "line": 44,
       "severity": "major",
-      "message": "A10:2025 — `completePayment` changes the order to `paid` and only then creates the invoice and dispatches the webhook, all outside a transaction. If invoice creation fails (e.g. a race on the globally unique invoice number), the customer may already have been charged and the order is `paid` with no invoice and no notification; retrying `pay()` is impossible because the status is no longer `pending`.",
+      "message": "completePayment() commits the pending/paying -> paid transition before creating the invoice and dispatching the webhook, and is not wrapped in a transaction. If invoicesService.createForOrder() or webhooks.dispatch throws, the order is already 'paid' with no invoice, the error propagates to the caller, and a retry through pay() is rejected because the order is no longer 'pending' (line 107). The customer can end up charged with no invoice.",
       "decoy": null
     },
     {
@@ -683,60 +435,32 @@
       "file": "src/modules/orgs/orgs.service.js",
       "line": 70,
       "severity": "major",
-      "message": "The 'at least one owner' guard in `changeRole` is a read-then-write (`countOwners` followed by `updateRole`) with no transaction or row lock. Two concurrent requests demoting the last two owners both see `countOwners === 2` and both succeed, leaving the organisation with zero owners and violating R2.",
+      "message": "The last-owner guard reads orgs.countOwners() and then separately writes orgs.updateRole() with no transaction or conditional write, so the R2 invariant 'always keeps at least one owner' is not enforced atomically. Two role changes demoting different owners can both observe two owners and commit, leaving the organisation with zero owners (possible with multiple workers/connections sharing the database).",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/products/products.repository.js",
+      "line": 39,
+      "severity": "major",
+      "message": "API1:2023 / R1 takeStock and returnStock (line 42) mutate stock by id only and take no orgId, unlike find/update which filter on org_id. The data layer therefore cannot enforce tenant scoping: if a cart/order caller passes a product id without re-checking the caller's organisation, a member can decrement or increment another organisation's stock.",
       "decoy": null
     },
     {
       "version": "fixed",
       "file": "src/modules/refunds/refunds.service.js",
-      "line": 46,
+      "line": 47,
       "severity": "major",
-      "message": "API6:2023: The refund row and full-refund order status are committed inside the transaction, but the external payments.refund call happens afterwards with no idempotency key. A provider timeout or failure leaves a recorded refund without money returned and can leave a full refund permanently untryable; a client retry after a lost success response can create a second refund and double-refund the customer.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/webhooks/webhooks.service.js",
-      "line": 43,
-      "severity": "major",
-      "message": "API7:2023: test() (line 43) and dispatch() (line 49) deliver to the stored webhook URL, but assertPublicUrl runs only in create() (line 24). A hostname that resolves to a public address at creation can later resolve to a private/link-local address (DNS rebinding), or the delivery can follow a redirect to one. Because POST /orgs/:orgId/webhooks/:webhookId/test returns the receiver's response verbatim, an owner/admin with webhooks.manage can read internal services or cloud metadata (e.g. 169.254.169.254) through the API, violating R14.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "test/integrations.test.js",
-      "line": 43,
-      "severity": "major",
-      "message": "The order.paid webhook assertion depends on a fixed 20 ms sleep and on sent.at(-1). Because sent records every outgoing request (the earlier ping and the tax call during checkout), the last entry may still be the ping body 'ok' or another call, so JSON.parse can throw or the assertion can fail intermittently.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "test/orders.test.js",
-      "line": 63,
-      "severity": "major",
-      "message": "Expects a member to get 403 when cancelling their own paid order. R3 grants members the ability to cancel their own orders and R9 allows paid orders to be cancelled; the suite also permits member bulk-cancellation of pending orders. This enshrines an undocumented staff-only rule and would mask a violation of R3.",
+      "message": "A10:2025 The refund row is inserted and the order may be transitioned to 'refunded' inside the transaction (lines 36-46), but payments.refund() is awaited only after that transaction has committed. If the provider call throws or times out, the database permanently records the refund (and a full refund marks the order 'refunded') even though no money was returned; a client retry is then rejected because the recorded amount reaches the cap or the order is no longer refundable. This is reachable via POST /orgs/:orgId/orders/:orderId/refunds whenever the payment provider errors.",
       "decoy": null
     }
   ],
   "perRun": [
     {
-      "recall": 0.95,
-      "precision": 0.6052631578947368,
+      "recall": 0.9,
+      "precision": 0.9523809523809523,
       "costUsd": 0,
-      "timeMs": 1072722
-    },
-    {
-      "recall": 1,
-      "precision": 0.5555555555555556,
-      "costUsd": 0,
-      "timeMs": 1079009
-    },
-    {
-      "recall": 1,
-      "precision": 0.75,
-      "costUsd": 0,
-      "timeMs": 1775116
+      "timeMs": 1432746
     }
   ]
 }

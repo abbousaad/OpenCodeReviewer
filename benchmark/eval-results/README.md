@@ -65,6 +65,13 @@ sits beside the old ones for a before/after comparison. View the trend at
 |---|---|---|---|---|---|---|---|---|
 | 2026-12-01 | deepseek-flash | 1 | 95.0% | 55.8% | 70.3% | 75.0% | 12.5% | 17 |
 | 2026-12-01 | deepseek-flash | 3 | 98.3% (95–100) | 63.7% (56–75) | 77.0% | 86.7% | 12.5% | 23 |
+| 2026-12-01 | deepseek-flash + P2① | 1 | 90.0% | 95.2% | 92.5% | 85.0% | 12.5% | 4 |
+
+P2① (finding precision: status/lead gate, security-scope + dedup policy,
+sharpened skills, checking pass) moved precision 55.8% → 95.2% and false
+alarms on correct code 17 → 4 at N=1. Recall dipped 95% → 90% (missed
+SHOP-08 crypto timing-safe compare, SHOP-20 business logic) — a follow-up to
+tune (likely skill over-suppression of a crypto finding) and confirm at N=3.
 
 Observation: recall is stable (sd 0.024); precision is the volatile axis (sd 0.082) — run-to-run noise drives most of the variance.
 

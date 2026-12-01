@@ -9,3 +9,6 @@ uploads/
 .env.*
 !.env.example
 data/
+
+# superpowers SDD scratch (ledgers, briefs, review packages)
+.superpowers/

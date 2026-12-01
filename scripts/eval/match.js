@@ -2,12 +2,13 @@
 // location, gated by severity/category. Pure — no disk, no model. See
 // docs/superpowers/specs/2026-11-30-eval-harness-design.md.
 
-export const QUALIFY = { severities: ['major', 'critical'], categories: ['security', 'bug', 'logic'] };
+export const QUALIFY = { severities: ['major', 'critical'], categories: ['security', 'bug', 'logic', 'business-rule'] };
 export const DEFAULT_WINDOW = 3;
 
 const qualifies = (f) =>
   QUALIFY.severities.includes(f.severity) &&
   QUALIFY.categories.includes(f.category) &&
+  f.status !== 'lead' &&
   Number.isFinite(f.line);
 
 // A location's [lo, hi] in the version under review (decoys may shift on `fixed`).

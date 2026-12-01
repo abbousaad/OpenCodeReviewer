@@ -11,6 +11,10 @@ import { splitLines } from '../src/core/chunk.js';
 import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
+import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
+import { applyFindingPolicy, isTestFile } from '../src/core/findings.js';
+import { checkFindings } from '../src/core/checker.js';
+import { buildReport, renderMarkdown } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
@@ -52,8 +56,15 @@ if (args[1] === '--help') {
 const prompt = require('node:fs').readFileSync(0, 'utf8');
 if (args.includes('--standalone') !== standalone) process.exit(2);
 if (args[args.indexOf('--format') + 1] !== 'json') process.exit(2);
+const agent = args[args.indexOf('--agent') + 1];
+if (agent === 'check') {
+  // The checking pass: MOCK_CHECK is the verdict (default confirmed, so blocking findings stay blocking).
+  const text = JSON.stringify({ verdict: process.env.MOCK_CHECK || 'confirmed', line: 1, reason: 'ok' });
+  console.log(JSON.stringify({ type: 'text', part: { text } }));
+  process.exit(0);
+}
 // Reviews run as the tool-less "review" agent from opencode.json.
-if (args[args.indexOf('--agent') + 1] !== 'review') process.exit(2);
+if (agent !== 'review') process.exit(2);
 // The prompt must arrive on stdin, never as an argument.
 if (args.indexOf('-m') !== args.length - 2) process.exit(2);
 const model = args.at(-1);
@@ -95,7 +106,8 @@ if (reply === 'malformed' || (reply === 'retry-major' && !prompt.includes('OUTPU
   const severity = reply === 'retry-major' ? 'major' : ['major', 'minor'].includes(reply) ? reply : null;
   const message = model + (prompt.includes('OUTSIDE_CONTEXT') ? ' leaked context' : '');
   const text = JSON.stringify({
-    findings: severity ? [{ severity, message }] : [],
+    findings: process.env.MOCK_FINDINGS ? JSON.parse(process.env.MOCK_FINDINGS)
+      : severity ? [{ severity, message, category: 'security' }] : [],
     summary: 'Ownership check unverified in this fixture.',
   });
   emit('text', { text: text.slice(0, 7) });
@@ -640,6 +652,71 @@ test('CI --dry-run lists the batches a real run reviews without calling the mode
   assert.equal(real.status, 0, real.stderr);
   const reviewed = [...real.stdout.matchAll(/\[\d+\/\d+ done\] (.+) — /g)].map((m) => m[1]).sort();
   assert.deepEqual(reviewed, planned.map((m) => m[1]).sort());
+});
+
+test('a retried batch goes through the finding policy and cannot flip the gate', { timeout: 20000 }, async (t) => {
+  const fails = path.join(os.tmpdir(), `ocr-fails-pol-${process.pid}-${Date.now()}`);
+  t.after(() => rmSync(fails, { force: true }));
+  const style = JSON.stringify([{ severity: 'major', category: 'style', message: 'naming' }]);
+  const c = await dashboardClient(t, { MOCK_FINDINGS: style, MOCK_FAILS: '2', MOCK_FAIL_MARKER: fails });
+  writeFileSync(path.join(c.repo, 'second.js'), 'export const second = true;\n');
+  assert.equal((await c.call('PUT', '/api/settings', { settings: { batch: { maxFiles: 1 }, concurrency: 1 } })).status, 200);
+  const { data: started } = await c.call('POST', '/api/review', { repoRoot: c.repo });
+  const first = await c.waitFor(started.id, ['completed']);
+  assert.equal(first.report.errors.length, 1);
+  assert.equal(first.gateFailed, false);
+  assert.equal((await c.call('POST', `/api/review/${started.id}/retry`)).status, 202);
+  const done = await c.waitFor(started.id, ['completed']);
+  assert.equal(done.report.totalFindings, 2);
+  assert.equal(done.gateFailed, false);
+  assert.equal(done.report.leadCount, 2);
+});
+
+test('scan keeps findings on a split file blocking instead of checking one chunk', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'big.js'), Array.from({ length: 200 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const small = path.join(root, 'small.json');
+  writeFileSync(small, JSON.stringify({ batch: { maxFiles: 1, maxBytes: 1000 } }));
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo, '--config', small], {
+    env: {
+      ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_CHECK: 'unconfirmed',
+      MOCK_FINDINGS: JSON.stringify([{ severity: 'major', file: 'big.js', line: 1, category: 'security', message: 'real' }]),
+    },
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.ok(report.meta.reviewedFiles.length === 1 && report.totalFindings >= 1, run.stderr);
+  assert.equal(report.gateFailed, true);
+  assert.equal(report.leadCount, 0);
+});
+
+test('scan demotes style findings and unconfirmed security findings to leads', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'app.js'), 'export const app = true;\n');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: {
+      ...env,
+      REPORT_DIR: reports,
+      MOCK_STANDALONE: '0',
+      MOCK_CHECK: 'unconfirmed',
+      MOCK_FINDINGS: JSON.stringify([
+        { severity: 'major', file: 'app.js', line: 1, category: 'security', message: 'auth missing' },
+        { severity: 'major', file: 'app.js', line: 40, category: 'style', message: 'naming' },
+      ]),
+    },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.equal(report.gateFailed, false);
+  assert.ok(report.leadCount >= 2);
+  assert.ok(report.findings.every((f) => f.status === 'lead'));
 });
 
 test('scan reviews the whole repository like a dashboard run, with --path and --dry-run', { timeout: 30000 }, async (t) => {
@@ -1717,4 +1794,188 @@ test('benchmark endpoint exposes recall/precision per history entry', { timeout:
   const jan = history.find((h) => h.name === '2026-01-01.json');
   assert.equal(jan.recall, 0.4);
   assert.equal(jan.precision, 0.9);
+});
+
+const gateFailedFor = (findings) =>
+  buildReport({ mode: 'test', meta: {}, results: [{ label: 'x', findings, summary: '' }], config: { severityGate: 'major' } }).gateFailed;
+
+test('normalizeFinding carries rule and defaults status to blocking', () => {
+  const f = parseFindings(JSON.stringify({ findings: [
+    { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', rule: 'R3' },
+  ] }), ['a.js']).findings[0];
+  assert.equal(f.status, 'blocking');
+  assert.equal(f.rule, 'R3');
+});
+
+test('normalizeFinding ignores a model-supplied status', () => {
+  const f = parseFindings(JSON.stringify({ findings: [
+    { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'lead' },
+  ] }), ['a.js']).findings[0];
+  assert.equal(f.status, 'blocking');
+});
+
+test('the gate ignores leads but a finding with no status still blocks', () => {
+  const mk = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
+  assert.equal(gateFailedFor([mk({ status: 'lead' })]), false);
+  assert.equal(gateFailedFor([mk({ status: 'blocking' })]), true);
+  assert.equal(gateFailedFor([mk()]), true); // no status -> blocking (backward compat)
+});
+
+test('eval matcher does not credit a lead as a hit', () => {
+  const gt = { vulnerabilities: [{ id: 'B1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [1, 1] }] }], decoys: [] };
+  const f = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
+  assert.deepEqual(matchReport([f({ status: 'lead' })], gt).caughtVulnIds, []);
+  assert.deepEqual(matchReport([f({ status: 'blocking' })], gt).caughtVulnIds, ['B1']);
+});
+
+const FP = (o) => ({ file: 'a.js', line: 10, severity: 'major', category: 'security', message: 'm', suggestion: '', status: 'blocking', ...o });
+
+test('applyFindingPolicy demotes non-security categories but keeps bug/logic blocking', () => {
+  const out = applyFindingPolicy([FP({ category: 'style' }), FP({ category: 'performance', line: 40 }), FP({ category: 'bug', line: 70 }), FP({ category: 'logic', line: 90 })]);
+  const byLine = Object.fromEntries(out.map((f) => [f.line, f.status]));
+  assert.equal(byLine[10], 'lead');
+  assert.equal(byLine[40], 'lead');
+  assert.equal(byLine[70], 'blocking');
+  assert.equal(byLine[90], 'blocking');
+});
+
+test('test files are demoted to leads; look-alike paths are not', () => {
+  assert.equal(isTestFile('src/modules/x.test.js'), true);
+  assert.equal(isTestFile('test/integrations.test.js'), true);
+  assert.equal(isTestFile('src/latest/x.js'), false);
+  assert.equal(isTestFile('src/contest.js'), false);
+  const out = applyFindingPolicy([FP({ file: 'x.test.js' }), FP({ file: 'src/latest/x.js', line: 10 })]);
+  assert.equal(out.find((f) => f.file === 'x.test.js').status, 'lead');
+  assert.equal(out.find((f) => f.file === 'src/latest/x.js').status, 'blocking');
+});
+
+test('duplicates merge, keeping highest severity and blocking status', () => {
+  const out = applyFindingPolicy([
+    FP({ line: 10, severity: 'minor', message: 'a' }),
+    FP({ line: 11, severity: 'critical', message: 'b' }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].severity, 'critical');
+  assert.equal(out[0].status, 'blocking');
+  assert.match(out[0].message, /a/);
+  assert.match(out[0].message, /b/);
+});
+
+test('different-category findings never merge, so a real finding keeps its identity', () => {
+  const out = applyFindingPolicy([
+    FP({ line: 10, category: 'style', severity: 'minor', message: 'nit' }),
+    FP({ line: 12, category: 'security', severity: 'major', message: 'real' }),
+  ]);
+  assert.equal(out.length, 2);
+  const sec = out.find((f) => f.category === 'security');
+  assert.equal(sec.line, 12);
+  assert.equal(sec.status, 'blocking');
+});
+
+test('merged duplicates take line/category/suggestion from the highest-severity member', () => {
+  const out = applyFindingPolicy([
+    FP({ line: 10, severity: 'minor', suggestion: 'low', rule: 'R1', message: 'a' }),
+    FP({ line: 12, severity: 'critical', suggestion: 'high', rule: 'R2', message: 'b' }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].line, 12);
+  assert.equal(out[0].severity, 'critical');
+  assert.equal(out[0].suggestion, 'high');
+  assert.equal(out[0].rule, 'R2');
+});
+
+test('markdown separates leads and the severity line counts blocking only', () => {
+  const mk = (o) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...o });
+  const report = buildReport({ mode: 'test', meta: {}, results: [{ label: 'x', summary: '', findings: [
+    mk({ message: 'REAL', status: 'blocking' }),
+    mk({ message: 'LEADONLY', severity: 'critical', status: 'lead', line: 5 }),
+  ] }], config: { severityGate: 'major' } });
+  const md = renderMarkdown(report);
+  assert.match(md, /Found \*\*1\*\* finding\(s\)/);
+  assert.match(md, /0 critical, 1 major/);
+  assert.match(md, /## Leads \(not blocking\)/);
+  assert.ok(md.indexOf('REAL') < md.indexOf('## Leads (not blocking)'));
+  assert.ok(md.indexOf('LEADONLY') > md.indexOf('## Leads (not blocking)'));
+  assert.equal(report.counts.critical, 1); // data shape unchanged
+});
+
+test('skills and prompt carry precision discipline and the rule ask', () => {
+  const web = readFileSync(new URL('../skills/owasp-web-review/SKILL.md', import.meta.url), 'utf8');
+  const api = readFileSync(new URL('../skills/owasp-api-review/SKILL.md', import.meta.url), 'utf8');
+  for (const text of [web, api]) {
+    assert.match(text, /unseen|not shown|applied elsewhere|mount/i);
+    assert.match(text, /lead|do not flag|non-blocking|hardening/i);
+  }
+  const prompt = batchReviewPrompt({ files: [{ path: 'a.js', content: 'x' }], contextText: '- **R1** rule' });
+  assert.match(prompt, /set "rule" to the id/i);
+});
+
+// In-process fake `opencode` that answers the `check` agent with CHECK_VERDICT.
+function withFakeChecker(verdict) {
+  const bin = mkdtempSync(path.join(os.tmpdir(), 'fake-check-'));
+  writeFileSync(path.join(bin, 'opencode'), `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args.includes('--help')) process.exit(0);
+const verdict = ${JSON.stringify(verdict)};
+if (!args.includes('check') || verdict === 'CRASH') { process.stderr.write('boom'); process.exit(1); }
+process.stdin.resume();
+process.stdin.on('end', () => {
+  const text = JSON.stringify({ verdict, line: 2, reason: 'because' });
+  console.log(JSON.stringify({ type: 'text', part: { text } }));
+});
+`, { mode: 0o755 });
+  return { bin, config: { model: 'x/y', severityGate: 'major', timeoutSeconds: 30 } };
+}
+
+async function runChecker(findings, files, verdict) {
+  const { bin, config } = withFakeChecker(verdict);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  try {
+    return await checkFindings(findings, { files, config });
+  } finally {
+    process.env.PATH = saved;
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+test('checkFindings demotes unconfirmed, keeps confirmed, and is fail-safe', async () => {
+  const files = { 'a.js': "import './b.js';\nexport const x=1;\n", 'b.js': 'export const y=1;\n' };
+  const blocking = { file: 'a.js', line: 2, severity: 'major', category: 'security', message: 'm', status: 'blocking' };
+  const lead = { ...blocking, line: 1, status: 'lead' };
+  const minor = { ...blocking, severity: 'minor' };
+  const confirmed = await runChecker([blocking], files, 'confirmed');
+  assert.equal(confirmed[0].status, 'blocking');
+  assert.equal(confirmed[0].checkedLine, 2);
+  const unconfirmed = await runChecker([blocking], files, 'unconfirmed');
+  assert.equal(unconfirmed[0].status, 'lead');
+  assert.equal(unconfirmed[0].checkedReason, 'because');
+  const mixed = await runChecker([lead, minor], files, 'unconfirmed');
+  assert.deepEqual(mixed, [lead, minor]); // leads and below-gate findings are not re-checked
+  const onError = await runChecker([blocking], files, 'CRASH');
+  assert.equal(onError[0].status, 'blocking'); // fail-safe
+});
+
+test('checkFindings keeps a finding blocking when the checker reply is unparseable', async () => {
+  const files = { 'a.js': 'export const x=1;\n' };
+  const blocking = { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'blocking' };
+  const out = await runChecker([blocking], files, 'not json');
+  assert.equal(out[0].status, 'blocking');
+});
+
+test('run page separates leads from blocking findings', () => {
+  const js = readFileSync('src/public/run.js', 'utf8');
+  const html = readFileSync('src/public/run.html', 'utf8');
+  assert.match(html, /id="leads-panel"/);
+  assert.match(html, /id="leads"/);
+  assert.match(html, /Leads \(not blocking\)/);
+  assert.match(js, /\$\('leads'\)/);
+  assert.match(js, /checkedReason/);
+  const m = js.match(/function splitByStatus[\s\S]*?\n}\n/);
+  assert.ok(m, 'run.js defines splitByStatus');
+  const splitByStatus = new Function(`${m[0]}; return splitByStatus;`)();
+  const a = { status: 'blocking' }, b = { status: 'lead' }, c = {};
+  const r = splitByStatus([a, b, c]);
+  assert.deepEqual(r.blocking, [a, c]); // missing status stays blocking
+  assert.deepEqual(r.leads, [b]);
 });

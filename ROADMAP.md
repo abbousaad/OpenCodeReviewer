@@ -191,22 +191,33 @@ finding model and coverage data to build on.
 
 Quick wins from the first full review come first in this phase.
 
-- [ ] **P2-01** Security-focused prompt by default: `src/core/prompts.js`
+P2-01 to P2-06 shipped as "P2① finding precision" (finding `status`/`rule`,
+a security-scope + test-file + dedup policy, sharpened skills, and a
+checking pass that demotes unconfirmed findings to leads; the gate ignores
+leads). Measured on the shop eval (deepseek-flash, N=1): **precision 55.8% →
+95.2%, false alarms on correct code 17 → 4, F1 70.3% → 92.5%**, with recall
+95% → 90%. Follow-up: the recall dip was two missed bugs (SHOP-08 crypto
+timing-safe compare, SHOP-20 business logic) — likely the skills
+over-suppressing a crypto finding; tune and confirm with N=3. Remaining
+P2-07 to P2-12 (full finding schema, SARIF, suppression, YAML policy) are
+sub-projects ②/③.
+
+- [x] **P2-01** Security-focused prompt by default: `src/core/prompts.js`
       asks for correctness, performance, maintainability and style. Keep only
       security and business-rule findings by default, with the other
       categories behind an option.
-- [ ] **P2-02** Findings name the business rule they break: number the rules
+- [x] **P2-02** Findings name the business rule they break: number the rules
       in `BUSINESS_LOGIC.md` (R1, R2 …), ask the model for the rule ID, and add
       a `business-rule` category.
-- [ ] **P2-03** Test files do not count toward the gate: skip them by default
+- [x] **P2-03** Test files do not count toward the gate: skip them by default
       (`**/tests/**`, `**/*.test.*`, `**/*.spec.*`) or review them as
       non-blocking.
-- [ ] **P2-04** Merge duplicate findings on the same file and nearby lines,
+- [x] **P2-04** Merge duplicate findings on the same file and nearby lines,
       keeping the highest severity (`src/core/report.js`).
-- [ ] **P2-05** Downgrade speculative findings to leads in code: a finding
+- [x] **P2-05** Downgrade speculative findings to leads in code: a finding
       that refers to code the model did not see ("unseen", "if the service …")
       cannot block.
-- [ ] **P2-06** Checking pass for major and critical findings: a second call
+- [x] **P2-06** Checking pass for major and critical findings: a second call
       gets the finding, its code and the files it imports, and answers
       confirmed or not with the line it relied on. Unconfirmed findings become
       leads. First step toward the verifier (P5-03).

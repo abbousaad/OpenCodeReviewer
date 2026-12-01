@@ -8,6 +8,7 @@ import { readContextFile } from './contextFile.js';
 import { reviewBatch, runUnits } from './reviewer.js';
 import { sumUsage } from './opencodeClient.js';
 import { buildReport, priceUsage, truncationWarning } from './report.js';
+import { batchContents, refineFindings } from './refine.js';
 import { planScan, reviewScan } from './scan.js';
 import { deleteRun, isRunId, loadAllRuns, loadRun, readUsage, recordUsage, saveRun } from './runs.js';
 
@@ -302,12 +303,15 @@ async function rerun(job) {
   const results = (await runUnits(runnable, { concurrency: job.config.concurrency, signal, onProgress: progress(job) }))
     .filter(Boolean);
   const done = new Set(results.map((r) => r.label));
+  // Retried batches get the same policy and checking pass; earlier findings are already final.
+  const refined = await refineFindings(results, { files: batchContents(batches), config: job.config, signal });
 
   // The earlier findings and usage stay as one result; failed batches that
   // did not run again keep their error.
   job.report = buildReport({
     mode: previous.mode,
     meta: previous.meta,
+    findings: [...previous.findings, ...refined],
     results: [
       { label: 'previous', findings: previous.findings, usage: previous.usage },
       ...previous.summaries.map((s) => ({ label: s.label, summary: s.summary })),
