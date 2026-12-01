@@ -349,3 +349,4 @@ button.link:disabled { opacity: .35; text-decoration: none; }
 .hint-link { color: var(--accent); text-decoration: none; font-size: 11px; margin-left: 6px; }
 .hint-link:hover { text-decoration: underline; }
 .banner:not(.error) { color: var(--ok); border-color: var(--ok-line); background: var(--ok-bg); }
+.finding.lead { border-left-style: dashed; opacity: .85; }

@@ -1910,3 +1910,20 @@ test('checkFindings demotes unconfirmed, keeps confirmed, and is fail-safe', asy
   const onError = await runChecker([blocking], files, 'CRASH');
   assert.equal(onError[0].status, 'blocking'); // fail-safe
 });
+
+test('run page separates leads from blocking findings', () => {
+  const js = readFileSync('src/public/run.js', 'utf8');
+  const html = readFileSync('src/public/run.html', 'utf8');
+  assert.match(html, /id="leads-panel"/);
+  assert.match(html, /id="leads"/);
+  assert.match(html, /Leads \(not blocking\)/);
+  assert.match(js, /\$\('leads'\)/);
+  assert.match(js, /checkedReason/);
+  const m = js.match(/function splitByStatus[\s\S]*?\n}\n/);
+  assert.ok(m, 'run.js defines splitByStatus');
+  const splitByStatus = new Function(`${m[0]}; return splitByStatus;`)();
+  const a = { status: 'blocking' }, b = { status: 'lead' }, c = {};
+  const r = splitByStatus([a, b, c]);
+  assert.deepEqual(r.blocking, [a, c]); // missing status stays blocking
+  assert.deepEqual(r.leads, [b]);
+});
