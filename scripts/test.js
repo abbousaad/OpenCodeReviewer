@@ -12,6 +12,7 @@ import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { parseFindings } from '../src/core/prompts.js';
+import { applyFindingPolicy, isTestFile } from '../src/core/findings.js';
 import { buildReport } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
@@ -1744,4 +1745,37 @@ test('eval matcher does not credit a lead as a hit', () => {
   const f = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
   assert.deepEqual(matchReport([f({ status: 'lead' })], gt).caughtVulnIds, []);
   assert.deepEqual(matchReport([f({ status: 'blocking' })], gt).caughtVulnIds, ['B1']);
+});
+
+const FP = (o) => ({ file: 'a.js', line: 10, severity: 'major', category: 'security', message: 'm', suggestion: '', status: 'blocking', ...o });
+
+test('applyFindingPolicy demotes non-security categories but keeps bug/logic blocking', () => {
+  const out = applyFindingPolicy([FP({ category: 'style' }), FP({ category: 'performance', line: 40 }), FP({ category: 'bug', line: 70 }), FP({ category: 'logic', line: 90 })]);
+  const byLine = Object.fromEntries(out.map((f) => [f.line, f.status]));
+  assert.equal(byLine[10], 'lead');
+  assert.equal(byLine[40], 'lead');
+  assert.equal(byLine[70], 'blocking');
+  assert.equal(byLine[90], 'blocking');
+});
+
+test('test files are demoted to leads; look-alike paths are not', () => {
+  assert.equal(isTestFile('src/modules/x.test.js'), true);
+  assert.equal(isTestFile('test/integrations.test.js'), true);
+  assert.equal(isTestFile('src/latest/x.js'), false);
+  assert.equal(isTestFile('src/contest.js'), false);
+  const out = applyFindingPolicy([FP({ file: 'x.test.js' }), FP({ file: 'src/latest/x.js', line: 10 })]);
+  assert.equal(out.find((f) => f.file === 'x.test.js').status, 'lead');
+  assert.equal(out.find((f) => f.file === 'src/latest/x.js').status, 'blocking');
+});
+
+test('duplicates merge, keeping highest severity and blocking status', () => {
+  const out = applyFindingPolicy([
+    FP({ line: 10, severity: 'minor', message: 'a' }),
+    FP({ line: 11, severity: 'critical', message: 'b' }),
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].severity, 'critical');
+  assert.equal(out[0].status, 'blocking');
+  assert.match(out[0].message, /a/);
+  assert.match(out[0].message, /b/);
 });
