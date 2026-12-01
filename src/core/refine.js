@@ -10,3 +10,16 @@ export async function refineFindings(results, { files, config, signal }) {
   if (config.checkFindings) findings = await checkFindings(findings, { files, config, signal });
   return findings;
 }
+
+/**
+ * Map path -> full content for the checker. A file split into line ranges is
+ * left out: a range is not the whole file, and judging a finding against one
+ * chunk would wrongly demote it. Findings on those files stay blocking.
+ */
+export function batchContents(batches) {
+  const seen = new Map();
+  for (const b of batches) {
+    for (const f of b.files) seen.set(f.path, seen.has(f.path) || f.startLine !== undefined ? null : f.content);
+  }
+  return Object.fromEntries([...seen].filter(([, content]) => content !== null));
+}

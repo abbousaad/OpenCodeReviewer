@@ -654,6 +654,45 @@ test('CI --dry-run lists the batches a real run reviews without calling the mode
   assert.deepEqual(reviewed, planned.map((m) => m[1]).sort());
 });
 
+test('a retried batch goes through the finding policy and cannot flip the gate', { timeout: 20000 }, async (t) => {
+  const fails = path.join(os.tmpdir(), `ocr-fails-pol-${process.pid}-${Date.now()}`);
+  t.after(() => rmSync(fails, { force: true }));
+  const style = JSON.stringify([{ severity: 'major', category: 'style', message: 'naming' }]);
+  const c = await dashboardClient(t, { MOCK_FINDINGS: style, MOCK_FAILS: '2', MOCK_FAIL_MARKER: fails });
+  writeFileSync(path.join(c.repo, 'second.js'), 'export const second = true;\n');
+  assert.equal((await c.call('PUT', '/api/settings', { settings: { batch: { maxFiles: 1 }, concurrency: 1 } })).status, 200);
+  const { data: started } = await c.call('POST', '/api/review', { repoRoot: c.repo });
+  const first = await c.waitFor(started.id, ['completed']);
+  assert.equal(first.report.errors.length, 1);
+  assert.equal(first.gateFailed, false);
+  assert.equal((await c.call('POST', `/api/review/${started.id}/retry`)).status, 202);
+  const done = await c.waitFor(started.id, ['completed']);
+  assert.equal(done.report.totalFindings, 2);
+  assert.equal(done.gateFailed, false);
+  assert.equal(done.report.leadCount, 2);
+});
+
+test('scan keeps findings on a split file blocking instead of checking one chunk', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'big.js'), Array.from({ length: 200 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const small = path.join(root, 'small.json');
+  writeFileSync(small, JSON.stringify({ batch: { maxFiles: 1, maxBytes: 1000 } }));
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo, '--config', small], {
+    env: {
+      ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_CHECK: 'unconfirmed',
+      MOCK_FINDINGS: JSON.stringify([{ severity: 'major', file: 'big.js', line: 1, category: 'security', message: 'real' }]),
+    },
+    encoding: 'utf8',
+    timeout: 20000,
+  });
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.ok(report.meta.reviewedFiles.length === 1 && report.totalFindings >= 1, run.stderr);
+  assert.equal(report.gateFailed, true);
+  assert.equal(report.leadCount, 0);
+});
+
 test('scan demotes style findings and unconfirmed security findings to leads', { timeout: 30000 }, (t) => {
   const { root, repo, env } = fixture(t);
   writeFileSync(path.join(repo, 'app.js'), 'export const app = true;\n');
