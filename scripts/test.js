@@ -13,6 +13,7 @@ import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
 import { applyFindingPolicy, isTestFile } from '../src/core/findings.js';
+import { checkFindings } from '../src/core/checker.js';
 import { buildReport } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
@@ -1789,4 +1790,50 @@ test('skills and prompt carry precision discipline and the rule ask', () => {
   }
   const prompt = batchReviewPrompt({ files: [{ path: 'a.js', content: 'x' }], contextText: '- **R1** rule' });
   assert.match(prompt, /set "rule" to the id/i);
+});
+
+// In-process fake `opencode` that answers the `check` agent with CHECK_VERDICT.
+function withFakeChecker(verdict) {
+  const bin = mkdtempSync(path.join(os.tmpdir(), 'fake-check-'));
+  writeFileSync(path.join(bin, 'opencode'), `#!/usr/bin/env node
+const args = process.argv.slice(2);
+if (args.includes('--help')) process.exit(0);
+const verdict = ${JSON.stringify(verdict)};
+if (!args.includes('check') || verdict === 'CRASH') { process.stderr.write('boom'); process.exit(1); }
+process.stdin.resume();
+process.stdin.on('end', () => {
+  const text = JSON.stringify({ verdict, line: 2, reason: 'because' });
+  console.log(JSON.stringify({ type: 'text', part: { text } }));
+});
+`, { mode: 0o755 });
+  return { bin, config: { model: 'x/y', severityGate: 'major', timeoutSeconds: 30 } };
+}
+
+async function runChecker(findings, files, verdict) {
+  const { bin, config } = withFakeChecker(verdict);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  try {
+    return await checkFindings(findings, { files, config });
+  } finally {
+    process.env.PATH = saved;
+    rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+test('checkFindings demotes unconfirmed, keeps confirmed, and is fail-safe', async () => {
+  const files = { 'a.js': "import './b.js';\nexport const x=1;\n", 'b.js': 'export const y=1;\n' };
+  const blocking = { file: 'a.js', line: 2, severity: 'major', category: 'security', message: 'm', status: 'blocking' };
+  const lead = { ...blocking, line: 1, status: 'lead' };
+  const minor = { ...blocking, severity: 'minor' };
+  const confirmed = await runChecker([blocking], files, 'confirmed');
+  assert.equal(confirmed[0].status, 'blocking');
+  assert.equal(confirmed[0].checkedLine, 2);
+  const unconfirmed = await runChecker([blocking], files, 'unconfirmed');
+  assert.equal(unconfirmed[0].status, 'lead');
+  assert.equal(unconfirmed[0].checkedReason, 'because');
+  const mixed = await runChecker([lead, minor], files, 'unconfirmed');
+  assert.deepEqual(mixed, [lead, minor]); // leads and below-gate findings are not re-checked
+  const onError = await runChecker([blocking], files, 'CRASH');
+  assert.equal(onError[0].status, 'blocking'); // fail-safe
 });

@@ -19,7 +19,7 @@ export const DEFAULT_TIMEOUT_SECONDS = 300;
  * `retryable` is set when the process timed out or exited with an error, as
  * opposed to a cancel or a missing opencode binary.
  */
-export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS } = {}) {
+export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFAULT_TIMEOUT_SECONDS, agent = 'review' } = {}) {
   const env = { ...process.env, ...extraEnv() };
   delete env.REVIEW_PASSWORD;
   if (!env.OPENCODE_CONFIG) {
@@ -38,10 +38,10 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
         runOptions = undefined;
         throw err;
       });
-    // The "review" agent in opencode.json has every tool denied: the prompt
+    // The "review" and "check" agents in opencode.json has every tool denied: the prompt
     // already holds the code, and tools add tokens and let reviewed code
     // steer the agent. OpenCode 2.x reads opencode.json from the cwd.
-    const args = ['run', ...(await runOptions), '--agent', 'review', '--format', 'json', '-m', model];
+    const args = ['run', ...(await runOptions), '--agent', agent, '--format', 'json', '-m', model];
     const invocation = execFileP('opencode', args, {
       cwd: ROOT,
       env,
