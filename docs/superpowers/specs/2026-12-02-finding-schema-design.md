@@ -28,7 +28,10 @@ mechanism.
   results, same eval numbers) when `proofGate` is off (the default).
 - **Strict proof-gating** (`proofGate: true`): only `confirmed` findings block.
 - Backward compatible with P2①/older findings: a finding with legacy
-  `status: 'blocking'` or no status still blocks; legacy `'lead'` doesn't.
+  `status: 'blocking'`, `'lead'`, or no status is treated as `'lead'` and still
+  blocks (conservative/fail-safe). Only `not_reproduced`/`not_testable`/
+  `dismissed` are non-blocking. (A P2①-era *demoted* bare `'lead'` therefore now
+  blocks — see §4.)
 
 ## Non-goals and anti-goals
 
@@ -118,9 +121,10 @@ blocks(finding, config):
     return finding.status == 'confirmed'
   // default: proven OR not-yet-rejected blocks; checker-rejected does not
   return finding.status != 'not_reproduced'
-  // legacy tolerance: a finding with status 'blocking' or undefined is treated
-  //   as 'lead' here (blocks); legacy 'lead' is treated as 'not_reproduced'
-  //   (does not block) — preserving P2① output exactly.
+  // legacy tolerance: any status not in the 5-state set ('blocking', undefined,
+  //   null, …) is treated as 'lead' (blocks when proofGate off). Fresh P2②
+  //   output never uses bare 'lead' for a demotion (it uses not_reproduced/
+  //   not_testable/out-of-scope), so live default output matches P2① exactly.
 ```
 
 `config.proofGate` (new, default `false`, operator-only like `checkFindings`).
@@ -139,8 +143,14 @@ checked, all stay `lead`, and `lead` blocks — matching pre-checker behaviour.
 
 - `normalizeFinding` default `status: 'lead'` (was `'blocking'`) — safe because
   `blocks()` treats `lead` as blocking when `proofGate` off.
-- `blocksGate` maps legacy values: `'blocking'|undefined → lead`, `'lead' →
-  not_reproduced`. So old saved reports and old eval snapshots gate identically.
+- `blocksGate` treats any non-5-state value (`'blocking'`, `undefined`, `null`,
+  bare `'lead'`) as `'lead'` → blocks when proofGate off. Fresh default runs
+  reproduce P2① exactly (the pipeline never emits bare `'lead'` for a
+  demotion). The only backward-compat shift: a P2①-era *demoted* bare `'lead'`
+  in an **old saved report** now blocks when that report is retried — a
+  conservative (recall-safe) change, bounded to retried pre-upgrade artifacts.
+  Frozen eval snapshots store computed metrics and are never re-scored, so their
+  recorded numbers are unaffected.
 - New fields are additive and default null; nothing that reads a finding breaks
   on their absence.
 

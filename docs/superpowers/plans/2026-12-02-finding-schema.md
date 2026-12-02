@@ -23,7 +23,7 @@
 ## Review Focus
 
 - **Default (proofGate off) reproduces P2① exactly:** a `lead` major blocks; a `not_reproduced` major does not; `not_testable`/out-of-scope/below-severity do not. — Task 1 + Task 4 tests.
-- **Legacy findings** (`status: 'blocking'` / `'lead'` / absent) gate via the map unchanged — old saved reports and pre-P2② eval snapshots are stable. — Task 1 test.
+- **Legacy/absent `status`** (`'blocking'` / bare `'lead'` / absent) is treated as `'lead'` → blocks when proofGate off. Fresh default output reproduces P2① exactly; a P2①-era *demoted* bare `'lead'` in an old saved report now blocks if retried (conservative/fail-safe, bounded). Frozen eval snapshots store metrics and are never re-scored. — Task 1 test. — *(corrected from an earlier draft that wrongly claimed old artifacts gate "unchanged")*
 - **Strict mode (`proofGate: true`):** a `lead` or `not_reproduced` major does NOT block; only `confirmed` does. — Task 1 test.
 - **Checker fail-safe:** an error/timeout leaves `status` at `lead`, so the finding still blocks when proofGate off. — Task 3 test.
 - **`id` fingerprint:** stable when only line numbers in the message change (digit-stripped), distinct for different file/rule/message. — Task 2 test.
