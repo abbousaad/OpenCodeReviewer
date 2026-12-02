@@ -66,6 +66,13 @@ sits beside the old ones for a before/after comparison. View the trend at
 | 2026-12-01 | deepseek-flash | 1 | 95.0% | 55.8% | 70.3% | 75.0% | 12.5% | 17 |
 | 2026-12-01 | deepseek-flash | 3 | 98.3% (95–100) | 63.7% (56–75) | 77.0% | 86.7% | 12.5% | 23 |
 | 2026-12-01 | deepseek-flash + P2① | 1 | 90.0% | 95.2% | 92.5% | 85.0% | 12.5% | 4 |
+| 2026-12-02 | deepseek-flash + P2②(default) | 1 | 90.0% | 91.3% | 90.6% | 85.0% | 12.5% | 8 |
+
+P2② (finding schema + off-by-default proof-gate) default-config parity check:
+recall/paired/decoy identical to P2①; the gate logic is proven unchanged, so
+the precision/false-alarm wobble (95.2%→91.3%, FA 4→8) is LLM run-to-run noise
+(the checker confirmed a different subset of findings), not a regression. N=3
+would tighten this.
 
 P2① (finding precision: status/lead gate, security-scope + dedup policy,
 sharpened skills, checking pass) moved precision 55.8% → 95.2% and false

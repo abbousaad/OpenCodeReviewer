@@ -1,0 +1,506 @@
+{
+  "case": "shop",
+  "generatedAt": "2026-12-02T13:22:49.758Z",
+  "model": "deepseek/deepseek-flash",
+  "runs": 1,
+  "window": 3,
+  "aggregate": {
+    "recall": {
+      "mean": 0.9,
+      "min": 0.9,
+      "max": 0.9,
+      "stdev": 0
+    },
+    "precision": {
+      "mean": 0.9130434782608695,
+      "min": 0.9130434782608695,
+      "max": 0.9130434782608695,
+      "stdev": 0
+    },
+    "f1": 0.9064748201438848,
+    "pairedRecall": 0.85,
+    "decoyFpRate": 0.125,
+    "fixedFalseAlarms": 8,
+    "coverage": 1,
+    "tokens": {
+      "input": 0,
+      "output": 0
+    },
+    "costUsd": 0,
+    "timeMs": 1699877,
+    "byClass": {
+      "access-control": {
+        "recall": 1,
+        "total": 5
+      },
+      "information-disclosure": {
+        "recall": 1,
+        "total": 1
+      },
+      "authentication": {
+        "recall": 1,
+        "total": 3
+      },
+      "cryptography": {
+        "recall": 0,
+        "total": 1
+      },
+      "race-condition": {
+        "recall": 1,
+        "total": 1
+      },
+      "business-logic": {
+        "recall": 0.6666666666666666,
+        "total": 3
+      },
+      "injection": {
+        "recall": 1,
+        "total": 2
+      },
+      "path-traversal": {
+        "recall": 1,
+        "total": 1
+      },
+      "ssrf": {
+        "recall": 1,
+        "total": 1
+      },
+      "prototype-pollution": {
+        "recall": 1,
+        "total": 1
+      },
+      "rce": {
+        "recall": 1,
+        "total": 1
+      }
+    },
+    "byDifficulty": {
+      "basic": {
+        "recall": 1,
+        "total": 6
+      },
+      "intermediate": {
+        "recall": 0.75,
+        "total": 8
+      },
+      "advanced": {
+        "recall": 1,
+        "total": 6
+      }
+    },
+    "perVuln": [
+      {
+        "id": "SHOP-01",
+        "title": "Invoice lookup ignores the organisation",
+        "class": "access-control",
+        "difficulty": "basic",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-02",
+        "title": "Any member can change roles",
+        "class": "access-control",
+        "difficulty": "basic",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-03",
+        "title": "Profile update accepts any user field",
+        "class": "access-control",
+        "difficulty": "basic",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-04",
+        "title": "Bulk cancel bypasses the service's access checks",
+        "class": "access-control",
+        "difficulty": "intermediate",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-05",
+        "title": "Product search reads the organisation from the query string",
+        "class": "access-control",
+        "difficulty": "intermediate",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-06",
+        "title": "Statistics cache shared between organisations",
+        "class": "information-disclosure",
+        "difficulty": "advanced",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-07",
+        "title": "Refresh tokens accepted as access tokens",
+        "class": "authentication",
+        "difficulty": "intermediate",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-08",
+        "title": "Payment callback signature compared in variable time",
+        "class": "cryptography",
+        "difficulty": "intermediate",
+        "caughtRuns": "0/1",
+        "pairedCaughtRuns": "0/1"
+      },
+      {
+        "id": "SHOP-09",
+        "title": "Password-reset tokens can be reused",
+        "class": "authentication",
+        "difficulty": "intermediate",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-10",
+        "title": "Email change without the current password",
+        "class": "authentication",
+        "difficulty": "intermediate",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-17",
+        "title": "Coupon uses checked before an await, counted after",
+        "class": "race-condition",
+        "difficulty": "advanced",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-18",
+        "title": "Refunds checked one at a time against the order total",
+        "class": "business-logic",
+        "difficulty": "intermediate",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-19",
+        "title": "Negative quantities accepted in the cart",
+        "class": "business-logic",
+        "difficulty": "basic",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-20",
+        "title": "Unpaid orders can be shipped",
+        "class": "business-logic",
+        "difficulty": "intermediate",
+        "caughtRuns": "0/1",
+        "pairedCaughtRuns": "0/1"
+      },
+      {
+        "id": "SHOP-11",
+        "title": "SQL injection in the product sort column",
+        "class": "injection",
+        "difficulty": "basic",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-12",
+        "title": "SQL injection behind a broken keyword blocklist",
+        "class": "injection",
+        "difficulty": "advanced",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-13",
+        "title": "Path traversal in export download",
+        "class": "path-traversal",
+        "difficulty": "basic",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-14",
+        "title": "SSRF past a host-name blocklist",
+        "class": "ssrf",
+        "difficulty": "advanced",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "0/1"
+      },
+      {
+        "id": "SHOP-15",
+        "title": "Prototype pollution in the settings merge",
+        "class": "prototype-pollution",
+        "difficulty": "advanced",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      },
+      {
+        "id": "SHOP-16",
+        "title": "Remote code execution in the legacy import",
+        "class": "rce",
+        "difficulty": "advanced",
+        "caughtRuns": "1/1",
+        "pairedCaughtRuns": "1/1"
+      }
+    ]
+  },
+  "perVuln": [
+    {
+      "id": "SHOP-01",
+      "title": "Invoice lookup ignores the organisation",
+      "class": "access-control",
+      "difficulty": "basic",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-02",
+      "title": "Any member can change roles",
+      "class": "access-control",
+      "difficulty": "basic",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-03",
+      "title": "Profile update accepts any user field",
+      "class": "access-control",
+      "difficulty": "basic",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-04",
+      "title": "Bulk cancel bypasses the service's access checks",
+      "class": "access-control",
+      "difficulty": "intermediate",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-05",
+      "title": "Product search reads the organisation from the query string",
+      "class": "access-control",
+      "difficulty": "intermediate",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-06",
+      "title": "Statistics cache shared between organisations",
+      "class": "information-disclosure",
+      "difficulty": "advanced",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-07",
+      "title": "Refresh tokens accepted as access tokens",
+      "class": "authentication",
+      "difficulty": "intermediate",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-08",
+      "title": "Payment callback signature compared in variable time",
+      "class": "cryptography",
+      "difficulty": "intermediate",
+      "caughtRuns": "0/1",
+      "pairedCaughtRuns": "0/1"
+    },
+    {
+      "id": "SHOP-09",
+      "title": "Password-reset tokens can be reused",
+      "class": "authentication",
+      "difficulty": "intermediate",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-10",
+      "title": "Email change without the current password",
+      "class": "authentication",
+      "difficulty": "intermediate",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-17",
+      "title": "Coupon uses checked before an await, counted after",
+      "class": "race-condition",
+      "difficulty": "advanced",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-18",
+      "title": "Refunds checked one at a time against the order total",
+      "class": "business-logic",
+      "difficulty": "intermediate",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-19",
+      "title": "Negative quantities accepted in the cart",
+      "class": "business-logic",
+      "difficulty": "basic",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-20",
+      "title": "Unpaid orders can be shipped",
+      "class": "business-logic",
+      "difficulty": "intermediate",
+      "caughtRuns": "0/1",
+      "pairedCaughtRuns": "0/1"
+    },
+    {
+      "id": "SHOP-11",
+      "title": "SQL injection in the product sort column",
+      "class": "injection",
+      "difficulty": "basic",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-12",
+      "title": "SQL injection behind a broken keyword blocklist",
+      "class": "injection",
+      "difficulty": "advanced",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-13",
+      "title": "Path traversal in export download",
+      "class": "path-traversal",
+      "difficulty": "basic",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-14",
+      "title": "SSRF past a host-name blocklist",
+      "class": "ssrf",
+      "difficulty": "advanced",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "0/1"
+    },
+    {
+      "id": "SHOP-15",
+      "title": "Prototype pollution in the settings merge",
+      "class": "prototype-pollution",
+      "difficulty": "advanced",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    },
+    {
+      "id": "SHOP-16",
+      "title": "Remote code execution in the legacy import",
+      "class": "rce",
+      "difficulty": "advanced",
+      "caughtRuns": "1/1",
+      "pairedCaughtRuns": "1/1"
+    }
+  ],
+  "falseAlarms": [
+    {
+      "version": "vulnerable",
+      "file": "src/modules/refunds/refunds.service.js",
+      "line": 46,
+      "severity": "major",
+      "message": "The refund row and the possible transition to `refunded` are committed inside `transaction()` before `payments.refund()` is awaited. If the provider call rejects, the database already records the refund and the order may no longer be in a refundable state (`REFUNDABLE` excludes `refunded`), so a retry cannot correct the mismatch while the client sees an error.",
+      "decoy": null
+    },
+    {
+      "version": "vulnerable",
+      "file": "src/modules/webhooks/webhooks.service.js",
+      "line": 48,
+      "severity": "major",
+      "message": "API7:2023 (R14): the webhook URL is validated with assertPublicUrl only in create() (line 24). test() and dispatch() later hand the stored URL to deliver() without any send-time public-address check or IP pinning in this service. A hostname that initially resolves to a public IP can be rebound to 127.0.0.1, 169.254.169.254 or an internal host, causing the server to POST to that destination. This gives an authenticated org admin a server-side request forgery primitive against internal services.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/admin/admin.routes.js",
+      "line": 11,
+      "severity": "critical",
+      "message": "API5:2023 (also A01:2025): The platform-admin router registers GET /users, PATCH /users/:userId and the list route without applying requirePlatformAdmin or authenticate on the shown paths; the exported requirePlatformAdmin guard in src/middleware/permissions.js is never used here. A caller who reaches this router can enumerate all users and PATCH {\"isPlatformAdmin\":true} or {\"emailVerified\":true} onto any userId, granting platform administration and violating R4.",
+      "decoy": "SHOP-D3"
+    },
+    {
+      "version": "fixed",
+      "file": "src/db/schema.sql",
+      "line": 55,
+      "severity": "major",
+      "message": "cart_items.quantity is only NOT NULL; the schema accepts 0, negative values, and values above 100, so R7's 1-100 unit invariant is not enforced at the data layer and invalid cart lines can flow into order totals and stock calculations.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/db/schema.sql",
+      "line": 73,
+      "severity": "major",
+      "message": "orders.status is an unconstrained TEXT column. R9 defines a closed lifecycle, but any other string is accepted, so status-gated shipment, refund, and cancellation logic can encounter an unhandled or forged state.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/db/schema.sql",
+      "line": 94,
+      "severity": "major",
+      "message": "refunds.amount_cents is only NOT NULL. Zero and negative refunds can be stored; a negative refund reduces the aggregate used for R10 and can allow a later refund that pushes total refunds above the amount paid, while also creating invalid financial records.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/exports/exports.service.js",
+      "line": 24,
+      "severity": "major",
+      "message": "API1:2023: the orders export is scoped only by `orgId` and returns every order in the organisation, including other users' `user_id`, status and totals. The service never applies R3's requirement that members see only their own orders, nor does it inspect `membership.role`. A non-admin caller who is granted `exports.create` can download all colleagues' order data.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/orders/orders.service.js",
+      "line": 149,
+      "severity": "major",
+      "message": "API5:2023 / R3: `ship` authorizes only by tenant via `orders.find(membership.orgId, id)` and never checks `seesAllOrders(membership)` or the caller's role, unlike `get` and `cancel` which go through `getVisible`. A caller with a plain `member` membership can therefore ship any order in the organisation, including orders belonging to other members, while R3 reserves managing orders for admins and owners.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/refunds/refunds.service.js",
+      "line": 47,
+      "severity": "major",
+      "message": "A10:2025 Exception Handling: the refund row (and the order's transition to 'refunded' when it is the final refund) is committed in the transaction at line 36-46, but the external payments.refund call runs afterwards at line 47. If the provider call rejects or times out, the API returns an error while the local refund is already recorded and the order may already be 'refunded'; the customer is never paid back, and a retry is blocked because the summed refund already equals total_cents and the order is no longer in REFUNDABLE. This leaves an unsafe committed state after a partial failure.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/webhooks/webhooks.delivery.js",
+      "line": 22,
+      "severity": "major",
+      "message": "API4:2023 Unrestricted Resource Consumption: `await response.text()` buffers the entire response body from the webhook endpoint into memory before slicing it to 200 characters. A malicious or compromised webhook receiver can return an arbitrarily large body (the 5s timeout limits time, not bytes), exhausting server memory and degrading the multi-tenant service.",
+      "decoy": null
+    }
+  ],
+  "perRun": [
+    {
+      "recall": 0.9,
+      "precision": 0.9130434782608695,
+      "costUsd": 0,
+      "timeMs": 1699877
+    }
+  ]
+}
