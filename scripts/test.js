@@ -12,7 +12,7 @@ import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
-import { applyFindingPolicy, isTestFile } from '../src/core/findings.js';
+import { applyFindingPolicy, blocksGate, isTestFile } from '../src/core/findings.js';
 import { checkFindings } from '../src/core/checker.js';
 import { buildReport, renderMarkdown } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
@@ -1978,4 +1978,30 @@ test('run page separates leads from blocking findings', () => {
   const r = splitByStatus([a, b, c]);
   assert.deepEqual(r.blocking, [a, c]); // missing status stays blocking
   assert.deepEqual(r.leads, [b]);
+});
+
+const B = (o) => ({ file: 'a.js', line: 5, severity: 'major', category: 'security', message: 'm', ...o });
+const cfg = (o) => ({ severityGate: 'major', securityOnly: true, proofGate: false, ...o });
+
+test('blocksGate: default (proofGate off) matches P2① — lead blocks, not_reproduced does not', () => {
+  assert.equal(blocksGate(B({ status: 'lead' }), cfg()), true);
+  assert.equal(blocksGate(B({ status: 'confirmed' }), cfg()), true);
+  assert.equal(blocksGate(B({ status: 'not_reproduced' }), cfg()), false);
+  assert.equal(blocksGate(B({ status: 'not_testable' }), cfg()), false);
+  assert.equal(blocksGate(B({ status: 'dismissed' }), cfg()), false);
+  assert.equal(blocksGate(B({ status: 'lead', severity: 'minor' }), cfg()), false); // below gate
+  assert.equal(blocksGate(B({ status: 'lead', category: 'style' }), cfg()), false); // out of scope
+  assert.equal(blocksGate(B({ status: 'lead', category: 'style' }), cfg({ securityOnly: false })), true);
+});
+
+test('blocksGate: legacy/absent status maps to preserve P2①', () => {
+  assert.equal(blocksGate(B({ status: 'blocking' }), cfg()), true);   // legacy blocking → lead → blocks
+  assert.equal(blocksGate(B({}), cfg()), true);                        // absent → lead → blocks
+  assert.equal(blocksGate(B({ status: 'lead' /* legacy meaning demoted */ }), cfg()), true); // new lead blocks
+});
+
+test('blocksGate: strict proofGate blocks only confirmed', () => {
+  assert.equal(blocksGate(B({ status: 'confirmed' }), cfg({ proofGate: true })), true);
+  assert.equal(blocksGate(B({ status: 'lead' }), cfg({ proofGate: true })), false);
+  assert.equal(blocksGate(B({ status: 'not_reproduced' }), cfg({ proofGate: true })), false);
 });

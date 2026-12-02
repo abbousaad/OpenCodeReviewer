@@ -24,6 +24,8 @@ const DEFAULTS = {
   checkFindings: true,
   // Only security/bug/logic/business-rule findings can block; other categories become leads.
   securityOnly: true,
+  // Strict gate: only findings with a confirmed proof block; leads and unreproduced ones do not.
+  proofGate: false,
   // USD per million tokens, by model, for models OpenCode has no price for.
   prices: {},
   batch: { maxFiles: 6, maxBytes: 48000 },
@@ -40,7 +42,7 @@ const REPO_KEYS = ['contextFile', 'contextFileAliases', 'batch', 'diff', 'includ
 // Keys the dashboard settings page saves.
 export const SETTINGS_KEYS = [
   'model', 'severityGate', 'concurrency', 'maxParallelReviews', 'runsToKeep', 'timeoutSeconds', 'prices',
-  'contextFileRequired', 'checkFindings', 'securityOnly', 'batch', 'diff', 'include', 'exclude',
+  'contextFileRequired', 'checkFindings', 'securityOnly', 'proofGate', 'batch', 'diff', 'include', 'exclude',
 ];
 
 const isText = (v) => typeof v === 'string' && v.length > 0;
@@ -63,6 +65,7 @@ const RULES = {
   contextFileRequired: [(v) => typeof v === 'boolean', 'true or false'],
   checkFindings: [(v) => typeof v === 'boolean', 'true or false'],
   securityOnly: [(v) => typeof v === 'boolean', 'true or false'],
+  proofGate: [(v) => typeof v === 'boolean', 'true or false'],
   concurrency: [isConcurrency, `an integer from 1 to ${MAX_CONCURRENCY}`],
   maxParallelReviews: [inRange(1, MAX_PARALLEL_REVIEWS), `an integer from 1 to ${MAX_PARALLEL_REVIEWS}`],
   runsToKeep: [inRange(1, MAX_RUNS_TO_KEEP), `an integer from 1 to ${MAX_RUNS_TO_KEEP}`],
@@ -124,7 +127,7 @@ export function loadConfig({ repoRoot, configPath, settings, overrides = {} } = 
   if (process.env.SEVERITY_GATE !== undefined) cfg.severityGate = process.env.SEVERITY_GATE;
   if (process.env.MAX_PARALLEL_REVIEWS !== undefined) cfg.maxParallelReviews = Number(process.env.MAX_PARALLEL_REVIEWS);
   if (process.env.OC_TIMEOUT_MS !== undefined) cfg.timeoutSeconds = Math.round(Number(process.env.OC_TIMEOUT_MS) / 1000);
-  for (const [key, env] of [['checkFindings', 'OC_CHECK_FINDINGS'], ['securityOnly', 'OC_SECURITY_ONLY']]) {
+  for (const [key, env] of [['checkFindings', 'OC_CHECK_FINDINGS'], ['securityOnly', 'OC_SECURITY_ONLY'], ['proofGate', 'OC_PROOF_GATE']]) {
     if (process.env[env] === undefined) continue;
     const text = process.env[env].toLowerCase();
     if (!['true', 'false'].includes(text)) throw new ConfigError(`Invalid ${env}: ${process.env[env]}. Use true or false.`);

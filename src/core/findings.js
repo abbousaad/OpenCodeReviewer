@@ -1,4 +1,4 @@
-import { SEVERITY_ORDER } from './config.js';
+import { SEVERITY_ORDER, meetsGate } from './config.js';
 
 export const BLOCKING_CATEGORIES = ['security', 'bug', 'logic', 'business-rule'];
 
@@ -49,4 +49,16 @@ export function applyFindingPolicy(findings, { securityOnly = true, dupWindow = 
     const status = members.some((m) => m.status === 'blocking') ? 'blocking' : 'lead';
     return { ...rep, status, message: messages.join(' / ') };
   });
+}
+
+const VERIFICATION_STATES = ['lead', 'confirmed', 'not_reproduced', 'not_testable', 'dismissed'];
+
+// Single source of truth for "does this finding fail the gate". Unknown or
+// legacy statuses (including 'blocking') count as 'lead'.
+export function blocksGate(finding, config) {
+  const status = VERIFICATION_STATES.includes(finding.status) ? finding.status : 'lead';
+  if (status === 'not_testable' || status === 'dismissed') return false;
+  if (config.securityOnly && !BLOCKING_CATEGORIES.includes(finding.category)) return false;
+  if (!meetsGate(finding.severity, config.severityGate)) return false;
+  return config.proofGate ? status === 'confirmed' : status !== 'not_reproduced';
 }
