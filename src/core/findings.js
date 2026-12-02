@@ -1,4 +1,4 @@
-import { SEVERITY_ORDER } from './config.js';
+import { SEVERITY_ORDER, meetsGate } from './config.js';
 
 export const BLOCKING_CATEGORIES = ['security', 'bug', 'logic', 'business-rule'];
 
@@ -13,11 +13,14 @@ export function isTestFile(path) {
 
 const rank = (severity) => SEVERITY_ORDER.indexOf(severity);
 
-export function applyFindingPolicy(findings, { securityOnly = true, dupWindow = 3 } = {}) {
+// Higher = stronger claim to block; used to pick a group's representative.
+const STATUS_PRIORITY = { confirmed: 3, lead: 2, not_reproduced: 1, not_testable: 0, dismissed: 0 };
+const priority = (status) => STATUS_PRIORITY[status] ?? STATUS_PRIORITY.lead;
+
+// Category is a blocksGate input, not a status; only test files are marked here.
+export function applyFindingPolicy(findings, { dupWindow = 3 } = {}) {
   const demoted = findings.map((f) => {
-    let status = f.status === 'lead' ? 'lead' : 'blocking';
-    if (securityOnly && !BLOCKING_CATEGORIES.includes(f.category)) status = 'lead';
-    if (isTestFile(f.file)) status = 'lead';
+    const status = isTestFile(f.file) ? 'not_testable' : (f.status ?? 'lead');
     return { ...f, status };
   });
   demoted.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line));
@@ -41,12 +44,31 @@ export function applyFindingPolicy(findings, { securityOnly = true, dupWindow = 
   return groups.map(({ members }) => {
     let rep = members[0];
     for (const m of members) {
-      const better = rank(m.severity) - rank(rep.severity) || (m.status === 'blocking') - (rep.status === 'blocking');
+      const better = rank(m.severity) - rank(rep.severity) || priority(m.status) - priority(rep.status);
       if (better > 0) rep = m;
     }
     const messages = [];
     for (const m of members) if (m.message && !messages.includes(m.message)) messages.push(m.message);
-    const status = members.some((m) => m.status === 'blocking') ? 'blocking' : 'lead';
-    return { ...rep, status, message: messages.join(' / ') };
+    // The group carries its strongest member's verification fields.
+    let best = rep;
+    for (const m of members) if (priority(m.status) > priority(best.status)) best = m;
+    const out = { ...rep, status: best.status, message: messages.join(' / ') };
+    if (best !== rep) {
+      if (best.proof !== undefined) out.proof = best.proof;
+      if (best.evidence !== undefined) out.evidence = best.evidence;
+    }
+    return out;
   });
+}
+
+const VERIFICATION_STATES = ['lead', 'confirmed', 'not_reproduced', 'not_testable', 'dismissed'];
+
+// Single source of truth for "does this finding fail the gate". Unknown or
+// legacy statuses (including 'blocking') count as 'lead'.
+export function blocksGate(finding, config) {
+  const status = VERIFICATION_STATES.includes(finding.status) ? finding.status : 'lead';
+  if (status === 'not_testable' || status === 'dismissed') return false;
+  if (config.securityOnly && !BLOCKING_CATEGORIES.includes(finding.category)) return false;
+  if (!meetsGate(finding.severity, config.severityGate)) return false;
+  return config.proofGate ? status === 'confirmed' : status !== 'not_reproduced';
 }

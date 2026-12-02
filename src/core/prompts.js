@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const REQUIRED_SKILLS = ['owasp-web-review', 'owasp-api-review'];
@@ -23,7 +24,10 @@ const FINDING_SCHEMA = `Return ONLY a JSON object (no prose, no markdown fences)
       "category": "bug|security|performance|maintainability|style|logic|architecture",
       "message": "concise description of the problem",
       "suggestion": "concrete fix or improvement",
-      "rule": "id of the project rule this violates (e.g. R3), or null if none"
+      "rule": "id of the project rule this violates (e.g. R3), or null if none",
+      "cwe": "CWE id such as CWE-862, or null if not applicable",
+      "owasp": "OWASP category such as API1:2023, or null if not applicable",
+      "cvss": "CVSS base score 0-10 as a number, or null if not applicable"
     }
   ],
   "summary": "one-paragraph overview of the review"
@@ -121,12 +125,21 @@ export function parseFindings(text, fallbackFiles = []) {
 
 const VALID_SEVERITY = new Set(['info', 'minor', 'major', 'critical']);
 
+function fingerprint(file, ruleOrCat, message) {
+  const normalized = message.toLowerCase().replace(/\s+/g, ' ').replace(/\d+/g, '#');
+  return createHash('sha256').update(`${file}\0${ruleOrCat}\0${normalized}`).digest('hex').slice(0, 12);
+}
+
 function normalizeFinding(f, fallbackFiles) {
   if (!VALID_SEVERITY.has(f?.severity) || typeof f.message !== 'string' || !f.message.trim()) {
     throw new Error('OpenCode returned a finding without a valid severity or message.');
   }
+  const file = typeof f.file === 'string' ? f.file : (fallbackFiles[0] || 'unknown');
+  const category = typeof f.category === 'string' ? f.category : 'general';
+  const rule = typeof f.rule === 'string' ? f.rule : null;
   return {
-    file: typeof f.file === 'string' ? f.file : (fallbackFiles[0] || 'unknown'),
+    id: fingerprint(file, rule || category, f.message),
+    file,
     line: Number.isFinite(f.line) ? f.line : null,
     severity: f.severity,
     category: typeof f.category === 'string' ? f.category : 'general',
@@ -134,6 +147,11 @@ function normalizeFinding(f, fallbackFiles) {
     suggestion: typeof f.suggestion === 'string' ? f.suggestion : '',
     rule: typeof f.rule === 'string' ? f.rule : null,
     // Assigned by our pipeline, never trusted from the model.
-    status: 'blocking',
+    status: 'lead',
+    cwe: typeof f.cwe === 'string' ? f.cwe : null,
+    owasp: typeof f.owasp === 'string' ? f.owasp : null,
+    cvss: Number.isFinite(f.cvss) && f.cvss >= 0 && f.cvss <= 10 ? f.cvss : null,
+    evidence: null,
+    proof: null,
   };
 }

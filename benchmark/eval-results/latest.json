@@ -1,6 +1,6 @@
 {
   "case": "shop",
-  "generatedAt": "2026-12-01T15:46:43.124Z",
+  "generatedAt": "2026-12-02T13:22:49.758Z",
   "model": "deepseek/deepseek-flash",
   "runs": 1,
   "window": 3,
@@ -12,22 +12,22 @@
       "stdev": 0
     },
     "precision": {
-      "mean": 0.9523809523809523,
-      "min": 0.9523809523809523,
-      "max": 0.9523809523809523,
+      "mean": 0.9130434782608695,
+      "min": 0.9130434782608695,
+      "max": 0.9130434782608695,
       "stdev": 0
     },
-    "f1": 0.9254498714652956,
+    "f1": 0.9064748201438848,
     "pairedRecall": 0.85,
     "decoyFpRate": 0.125,
-    "fixedFalseAlarms": 4,
+    "fixedFalseAlarms": 8,
     "coverage": 1,
     "tokens": {
       "input": 0,
       "output": 0
     },
     "costUsd": 0,
-    "timeMs": 1432746,
+    "timeMs": 1699877,
     "byClass": {
       "access-control": {
         "recall": 1,
@@ -159,7 +159,7 @@
         "class": "authentication",
         "difficulty": "intermediate",
         "caughtRuns": "1/1",
-        "pairedCaughtRuns": "0/1"
+        "pairedCaughtRuns": "1/1"
       },
       {
         "id": "SHOP-10",
@@ -231,7 +231,7 @@
         "class": "ssrf",
         "difficulty": "advanced",
         "caughtRuns": "1/1",
-        "pairedCaughtRuns": "1/1"
+        "pairedCaughtRuns": "0/1"
       },
       {
         "id": "SHOP-15",
@@ -322,7 +322,7 @@
       "class": "authentication",
       "difficulty": "intermediate",
       "caughtRuns": "1/1",
-      "pairedCaughtRuns": "0/1"
+      "pairedCaughtRuns": "1/1"
     },
     {
       "id": "SHOP-10",
@@ -394,7 +394,7 @@
       "class": "ssrf",
       "difficulty": "advanced",
       "caughtRuns": "1/1",
-      "pairedCaughtRuns": "1/1"
+      "pairedCaughtRuns": "0/1"
     },
     {
       "id": "SHOP-15",
@@ -416,34 +416,66 @@
   "falseAlarms": [
     {
       "version": "vulnerable",
+      "file": "src/modules/refunds/refunds.service.js",
+      "line": 46,
+      "severity": "major",
+      "message": "The refund row and the possible transition to `refunded` are committed inside `transaction()` before `payments.refund()` is awaited. If the provider call rejects, the database already records the refund and the order may no longer be in a refundable state (`REFUNDABLE` excludes `refunded`), so a retry cannot correct the mismatch while the client sees an error.",
+      "decoy": null
+    },
+    {
+      "version": "vulnerable",
+      "file": "src/modules/webhooks/webhooks.service.js",
+      "line": 48,
+      "severity": "major",
+      "message": "API7:2023 (R14): the webhook URL is validated with assertPublicUrl only in create() (line 24). test() and dispatch() later hand the stored URL to deliver() without any send-time public-address check or IP pinning in this service. A hostname that initially resolves to a public IP can be rebound to 127.0.0.1, 169.254.169.254 or an internal host, causing the server to POST to that destination. This gives an authenticated org admin a server-side request forgery primitive against internal services.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
       "file": "src/modules/admin/admin.routes.js",
       "line": 11,
       "severity": "critical",
-      "message": "API5:2023: The `/admin` router registers `GET /users` and `PATCH /users/:userId` with no visible `requirePlatformAdmin` (or `authenticate`) control on the route path, even though `requirePlatformAdmin` exists in `src/middleware/permissions.js` and the factory is only given `adminService`. A caller who can reach this router can call `PATCH /admin/users/<id>` with `{\"isPlatformAdmin\": true}` to make any account (including their own) a platform administrator, then use `GET /admin/users` to enumerate every user and change `emailVerified`. This breaks R4 (only platform administrators may grant platform administration or mark emails verified) and exposes platform-wide user data.",
+      "message": "API5:2023 (also A01:2025): The platform-admin router registers GET /users, PATCH /users/:userId and the list route without applying requirePlatformAdmin or authenticate on the shown paths; the exported requirePlatformAdmin guard in src/middleware/permissions.js is never used here. A caller who reaches this router can enumerate all users and PATCH {\"isPlatformAdmin\":true} or {\"emailVerified\":true} onto any userId, granting platform administration and violating R4.",
       "decoy": "SHOP-D3"
     },
     {
       "version": "fixed",
+      "file": "src/db/schema.sql",
+      "line": 55,
+      "severity": "major",
+      "message": "cart_items.quantity is only NOT NULL; the schema accepts 0, negative values, and values above 100, so R7's 1-100 unit invariant is not enforced at the data layer and invalid cart lines can flow into order totals and stock calculations.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/db/schema.sql",
+      "line": 73,
+      "severity": "major",
+      "message": "orders.status is an unconstrained TEXT column. R9 defines a closed lifecycle, but any other string is accepted, so status-gated shipment, refund, and cancellation logic can encounter an unhandled or forged state.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/db/schema.sql",
+      "line": 94,
+      "severity": "major",
+      "message": "refunds.amount_cents is only NOT NULL. Zero and negative refunds can be stored; a negative refund reduces the aggregate used for R10 and can allow a later refund that pushes total refunds above the amount paid, while also creating invalid financial records.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/exports/exports.service.js",
+      "line": 24,
+      "severity": "major",
+      "message": "API1:2023: the orders export is scoped only by `orgId` and returns every order in the organisation, including other users' `user_id`, status and totals. The service never applies R3's requirement that members see only their own orders, nor does it inspect `membership.role`. A non-admin caller who is granted `exports.create` can download all colleagues' order data.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
       "file": "src/modules/orders/orders.service.js",
-      "line": 44,
+      "line": 149,
       "severity": "major",
-      "message": "completePayment() commits the pending/paying -> paid transition before creating the invoice and dispatching the webhook, and is not wrapped in a transaction. If invoicesService.createForOrder() or webhooks.dispatch throws, the order is already 'paid' with no invoice, the error propagates to the caller, and a retry through pay() is rejected because the order is no longer 'pending' (line 107). The customer can end up charged with no invoice.",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/orgs/orgs.service.js",
-      "line": 70,
-      "severity": "major",
-      "message": "The last-owner guard reads orgs.countOwners() and then separately writes orgs.updateRole() with no transaction or conditional write, so the R2 invariant 'always keeps at least one owner' is not enforced atomically. Two role changes demoting different owners can both observe two owners and commit, leaving the organisation with zero owners (possible with multiple workers/connections sharing the database).",
-      "decoy": null
-    },
-    {
-      "version": "fixed",
-      "file": "src/modules/products/products.repository.js",
-      "line": 39,
-      "severity": "major",
-      "message": "API1:2023 / R1 takeStock and returnStock (line 42) mutate stock by id only and take no orgId, unlike find/update which filter on org_id. The data layer therefore cannot enforce tenant scoping: if a cart/order caller passes a product id without re-checking the caller's organisation, a member can decrement or increment another organisation's stock.",
+      "message": "API5:2023 / R3: `ship` authorizes only by tenant via `orders.find(membership.orgId, id)` and never checks `seesAllOrders(membership)` or the caller's role, unlike `get` and `cancel` which go through `getVisible`. A caller with a plain `member` membership can therefore ship any order in the organisation, including orders belonging to other members, while R3 reserves managing orders for admins and owners.",
       "decoy": null
     },
     {
@@ -451,16 +483,24 @@
       "file": "src/modules/refunds/refunds.service.js",
       "line": 47,
       "severity": "major",
-      "message": "A10:2025 The refund row is inserted and the order may be transitioned to 'refunded' inside the transaction (lines 36-46), but payments.refund() is awaited only after that transaction has committed. If the provider call throws or times out, the database permanently records the refund (and a full refund marks the order 'refunded') even though no money was returned; a client retry is then rejected because the recorded amount reaches the cap or the order is no longer refundable. This is reachable via POST /orgs/:orgId/orders/:orderId/refunds whenever the payment provider errors.",
+      "message": "A10:2025 Exception Handling: the refund row (and the order's transition to 'refunded' when it is the final refund) is committed in the transaction at line 36-46, but the external payments.refund call runs afterwards at line 47. If the provider call rejects or times out, the API returns an error while the local refund is already recorded and the order may already be 'refunded'; the customer is never paid back, and a retry is blocked because the summed refund already equals total_cents and the order is no longer in REFUNDABLE. This leaves an unsafe committed state after a partial failure.",
+      "decoy": null
+    },
+    {
+      "version": "fixed",
+      "file": "src/modules/webhooks/webhooks.delivery.js",
+      "line": 22,
+      "severity": "major",
+      "message": "API4:2023 Unrestricted Resource Consumption: `await response.text()` buffers the entire response body from the webhook endpoint into memory before slicing it to 200 characters. A malicious or compromised webhook receiver can return an arbitrarily large body (the 5s timeout limits time, not bytes), exhausting server memory and degrading the multi-tenant service.",
       "decoy": null
     }
   ],
   "perRun": [
     {
       "recall": 0.9,
-      "precision": 0.9523809523809523,
+      "precision": 0.9130434782608695,
       "costUsd": 0,
-      "timeMs": 1432746
+      "timeMs": 1699877
     }
   ]
 }

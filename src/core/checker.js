@@ -1,4 +1,4 @@
-import { meetsGate } from './config.js';
+import { blocksGate } from './findings.js';
 import { localImports } from './imports.js';
 import { runOpenCode } from './opencodeClient.js';
 
@@ -42,6 +42,12 @@ export function parseVerdict(text) {
   };
 }
 
+function snippetAround(content, line, radius = 2) {
+  if (!Number.isInteger(line) || line < 1) return '';
+  const lines = content.split('\n');
+  return lines.slice(Math.max(0, line - 1 - radius), Math.min(lines.length, line + radius)).join('\n');
+}
+
 async function checkOne(finding, { files, fileSet, config, signal }) {
   const content = files[finding.file];
   if (typeof content !== 'string') return finding;
@@ -56,21 +62,31 @@ async function checkOne(finding, { files, fileSet, config, signal }) {
     if (result.error) return finding;
     const verdict = parseVerdict(result.text);
     if (!verdict) continue;
-    if (verdict.verdict === 'unconfirmed') return { ...finding, status: 'lead', checkedReason: verdict.reason };
-    return { ...finding, checkedLine: verdict.line };
+    if (verdict.verdict === 'unconfirmed') return { ...finding, status: 'not_reproduced', checkedReason: verdict.reason };
+    const line = verdict.line ?? finding.line ?? null;
+    return {
+      ...finding,
+      status: 'confirmed',
+      checkedLine: verdict.line,
+      proof: { method: 'checking-pass', line, reason: verdict.reason },
+      evidence: { line, snippet: snippetAround(content, line) },
+    };
   }
   return finding;
 }
 
 /**
  * Re-verify each blocking finding at or above the gate with an isolated model
- * call. Unconfirmed ones become leads. Any failure leaves the finding blocking.
+ * call. Confirmed ones get proof and evidence, unconfirmed ones become not_reproduced.
+ * Any failure leaves the finding a lead (still blocking by default).
  */
 export async function checkFindings(findings, { files, config, signal }) {
   const fileSet = new Set(Object.keys(files));
   const out = [];
   for (const finding of findings) {
-    const eligible = (finding.status ?? 'blocking') === 'blocking' && meetsGate(finding.severity, config.severityGate);
+    // Only unverified findings that would block by default are worth a model call.
+    const unverified = finding.status == null || finding.status === 'lead' || finding.status === 'blocking';
+    const eligible = unverified && blocksGate(finding, { securityOnly: true, ...config, proofGate: false });
     if (!eligible || signal?.aborted) {
       out.push(finding);
       continue;

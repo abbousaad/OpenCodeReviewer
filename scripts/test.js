@@ -12,7 +12,7 @@ import { ConfigError, loadConfig } from '../src/core/config.js';
 import { batchDiffs } from '../src/core/diff.js';
 import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } from '../src/core/imports.js';
 import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
-import { applyFindingPolicy, isTestFile } from '../src/core/findings.js';
+import { applyFindingPolicy, blocksGate, isTestFile } from '../src/core/findings.js';
 import { checkFindings } from '../src/core/checker.js';
 import { buildReport, renderMarkdown } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
@@ -716,7 +716,8 @@ test('scan demotes style findings and unconfirmed security findings to leads', {
   const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
   assert.equal(report.gateFailed, false);
   assert.ok(report.leadCount >= 2);
-  assert.ok(report.findings.every((f) => f.status === 'lead'));
+  assert.equal(report.findings.find((f) => f.category === 'security').status, 'not_reproduced');
+  assert.equal(report.findings.find((f) => f.category === 'style').status, 'lead'); // category, not status, keeps it off the gate
 });
 
 test('scan reviews the whole repository like a dashboard run, with --path and --dry-run', { timeout: 30000 }, async (t) => {
@@ -1799,64 +1800,67 @@ test('benchmark endpoint exposes recall/precision per history entry', { timeout:
 const gateFailedFor = (findings) =>
   buildReport({ mode: 'test', meta: {}, results: [{ label: 'x', findings, summary: '' }], config: { severityGate: 'major' } }).gateFailed;
 
-test('normalizeFinding carries rule and defaults status to blocking', () => {
+test('normalizeFinding carries rule and defaults status to lead', () => {
   const f = parseFindings(JSON.stringify({ findings: [
     { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', rule: 'R3' },
   ] }), ['a.js']).findings[0];
-  assert.equal(f.status, 'blocking');
+  assert.equal(f.status, 'lead');
   assert.equal(f.rule, 'R3');
 });
 
 test('normalizeFinding ignores a model-supplied status', () => {
   const f = parseFindings(JSON.stringify({ findings: [
-    { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'lead' },
+    { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'confirmed' },
   ] }), ['a.js']).findings[0];
-  assert.equal(f.status, 'blocking');
+  assert.equal(f.status, 'lead');
 });
 
-test('the gate ignores leads but a finding with no status still blocks', () => {
+test('the gate ignores not_reproduced/not_testable but unverified or legacy findings still block', () => {
   const mk = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
-  assert.equal(gateFailedFor([mk({ status: 'lead' })]), false);
-  assert.equal(gateFailedFor([mk({ status: 'blocking' })]), true);
-  assert.equal(gateFailedFor([mk()]), true); // no status -> blocking (backward compat)
+  assert.equal(gateFailedFor([mk({ status: 'not_reproduced' })]), false);
+  assert.equal(gateFailedFor([mk({ status: 'not_testable' })]), false);
+  assert.equal(gateFailedFor([mk({ status: 'lead' })]), true);
+  assert.equal(gateFailedFor([mk({ status: 'blocking' })]), true); // legacy snapshot
+  assert.equal(gateFailedFor([mk()]), true); // no status -> unverified (backward compat)
 });
 
-test('eval matcher does not credit a lead as a hit', () => {
+test('eval matcher does not credit a not_reproduced finding as a hit', () => {
   const gt = { vulnerabilities: [{ id: 'B1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [1, 1] }] }], decoys: [] };
   const f = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
-  assert.deepEqual(matchReport([f({ status: 'lead' })], gt).caughtVulnIds, []);
-  assert.deepEqual(matchReport([f({ status: 'blocking' })], gt).caughtVulnIds, ['B1']);
+  assert.deepEqual(matchReport([f({ status: 'not_reproduced' })], gt).caughtVulnIds, []);
+  assert.deepEqual(matchReport([f({ status: 'blocking' })], gt).caughtVulnIds, ['B1']); // legacy snapshot
 });
 
-const FP = (o) => ({ file: 'a.js', line: 10, severity: 'major', category: 'security', message: 'm', suggestion: '', status: 'blocking', ...o });
+const FP = (o) => ({ file: 'a.js', line: 10, severity: 'major', category: 'security', message: 'm', suggestion: '', status: 'lead', ...o });
 
-test('applyFindingPolicy demotes non-security categories but keeps bug/logic blocking', () => {
+test('non-security categories do not block the gate, bug/logic do (category is a blocksGate input)', () => {
   const out = applyFindingPolicy([FP({ category: 'style' }), FP({ category: 'performance', line: 40 }), FP({ category: 'bug', line: 70 }), FP({ category: 'logic', line: 90 })]);
   const byLine = Object.fromEntries(out.map((f) => [f.line, f.status]));
-  assert.equal(byLine[10], 'lead');
-  assert.equal(byLine[40], 'lead');
-  assert.equal(byLine[70], 'blocking');
-  assert.equal(byLine[90], 'blocking');
+  // category no longer sets status; it is a blocksGate input
+  for (const line of [10, 40, 70, 90]) assert.equal(byLine[line], 'lead');
+  const cfg = { severityGate: 'major', securityOnly: true, proofGate: false };
+  const blocks = Object.fromEntries(out.map((f) => [f.line, blocksGate(f, cfg)]));
+  assert.deepEqual(blocks, { 10: false, 40: false, 70: true, 90: true });
 });
 
-test('test files are demoted to leads; look-alike paths are not', () => {
+test('test files are marked not_testable; look-alike paths are not', () => {
   assert.equal(isTestFile('src/modules/x.test.js'), true);
   assert.equal(isTestFile('test/integrations.test.js'), true);
   assert.equal(isTestFile('src/latest/x.js'), false);
   assert.equal(isTestFile('src/contest.js'), false);
   const out = applyFindingPolicy([FP({ file: 'x.test.js' }), FP({ file: 'src/latest/x.js', line: 10 })]);
-  assert.equal(out.find((f) => f.file === 'x.test.js').status, 'lead');
-  assert.equal(out.find((f) => f.file === 'src/latest/x.js').status, 'blocking');
+  assert.equal(out.find((f) => f.file === 'x.test.js').status, 'not_testable');
+  assert.equal(out.find((f) => f.file === 'src/latest/x.js').status, 'lead');
 });
 
-test('duplicates merge, keeping highest severity and blocking status', () => {
+test('duplicates merge, keeping highest severity and strongest status', () => {
   const out = applyFindingPolicy([
     FP({ line: 10, severity: 'minor', message: 'a' }),
     FP({ line: 11, severity: 'critical', message: 'b' }),
   ]);
   assert.equal(out.length, 1);
   assert.equal(out[0].severity, 'critical');
-  assert.equal(out[0].status, 'blocking');
+  assert.equal(out[0].status, 'lead');
   assert.match(out[0].message, /a/);
   assert.match(out[0].message, /b/);
 });
@@ -1869,7 +1873,7 @@ test('different-category findings never merge, so a real finding keeps its ident
   assert.equal(out.length, 2);
   const sec = out.find((f) => f.category === 'security');
   assert.equal(sec.line, 12);
-  assert.equal(sec.status, 'blocking');
+  assert.equal(sec.status, 'lead');
 });
 
 test('merged duplicates take line/category/suggestion from the highest-severity member', () => {
@@ -1887,8 +1891,8 @@ test('merged duplicates take line/category/suggestion from the highest-severity 
 test('markdown separates leads and the severity line counts blocking only', () => {
   const mk = (o) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...o });
   const report = buildReport({ mode: 'test', meta: {}, results: [{ label: 'x', summary: '', findings: [
-    mk({ message: 'REAL', status: 'blocking' }),
-    mk({ message: 'LEADONLY', severity: 'critical', status: 'lead', line: 5 }),
+    mk({ message: 'REAL', status: 'lead' }),
+    mk({ message: 'LEADONLY', severity: 'critical', status: 'not_reproduced', line: 5 }),
   ] }], config: { severityGate: 'major' } });
   const md = renderMarkdown(report);
   assert.match(md, /Found \*\*1\*\* finding\(s\)/);
@@ -1941,26 +1945,26 @@ async function runChecker(findings, files, verdict) {
 
 test('checkFindings demotes unconfirmed, keeps confirmed, and is fail-safe', async () => {
   const files = { 'a.js': "import './b.js';\nexport const x=1;\n", 'b.js': 'export const y=1;\n' };
-  const blocking = { file: 'a.js', line: 2, severity: 'major', category: 'security', message: 'm', status: 'blocking' };
-  const lead = { ...blocking, line: 1, status: 'lead' };
+  const blocking = { file: 'a.js', line: 2, severity: 'major', category: 'security', message: 'm', status: 'lead' };
+  const lead = { ...blocking, line: 1, status: 'not_reproduced' };
   const minor = { ...blocking, severity: 'minor' };
   const confirmed = await runChecker([blocking], files, 'confirmed');
-  assert.equal(confirmed[0].status, 'blocking');
+  assert.equal(confirmed[0].status, 'confirmed');
   assert.equal(confirmed[0].checkedLine, 2);
   const unconfirmed = await runChecker([blocking], files, 'unconfirmed');
-  assert.equal(unconfirmed[0].status, 'lead');
+  assert.equal(unconfirmed[0].status, 'not_reproduced');
   assert.equal(unconfirmed[0].checkedReason, 'because');
   const mixed = await runChecker([lead, minor], files, 'unconfirmed');
   assert.deepEqual(mixed, [lead, minor]); // leads and below-gate findings are not re-checked
   const onError = await runChecker([blocking], files, 'CRASH');
-  assert.equal(onError[0].status, 'blocking'); // fail-safe
+  assert.equal(onError[0].status, 'lead'); // fail-safe: still blocks by default
 });
 
-test('checkFindings keeps a finding blocking when the checker reply is unparseable', async () => {
+test('checkFindings leaves a finding a lead when the checker reply is unparseable', async () => {
   const files = { 'a.js': 'export const x=1;\n' };
-  const blocking = { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'blocking' };
+  const blocking = { file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'lead' };
   const out = await runChecker([blocking], files, 'not json');
-  assert.equal(out[0].status, 'blocking');
+  assert.equal(out[0].status, 'lead');
 });
 
 test('run page separates leads from blocking findings', () => {
@@ -1974,8 +1978,113 @@ test('run page separates leads from blocking findings', () => {
   const m = js.match(/function splitByStatus[\s\S]*?\n}\n/);
   assert.ok(m, 'run.js defines splitByStatus');
   const splitByStatus = new Function(`${m[0]}; return splitByStatus;`)();
-  const a = { status: 'blocking' }, b = { status: 'lead' }, c = {};
-  const r = splitByStatus([a, b, c]);
-  assert.deepEqual(r.blocking, [a, c]); // missing status stays blocking
-  assert.deepEqual(r.leads, [b]);
+  const a = { status: 'lead', category: 'security' }, b = { status: 'not_reproduced', category: 'security' }, c = { category: 'security' };
+  const d = { status: 'confirmed', category: 'security' }, e = { status: 'lead', category: 'style' };
+  const r = splitByStatus([a, b, c, d, e], {});
+  assert.deepEqual(r.blocking, [a, c, d]); // missing status is unverified, still blocks
+  assert.deepEqual(r.leads, [b, e]);
+  const strict = splitByStatus([a, d], { proofGate: true });
+  assert.deepEqual(strict.blocking, [d]);
+});
+
+const B = (o) => ({ file: 'a.js', line: 5, severity: 'major', category: 'security', message: 'm', ...o });
+const cfg = (o) => ({ severityGate: 'major', securityOnly: true, proofGate: false, ...o });
+
+test('blocksGate: default (proofGate off) matches P2① — lead blocks, not_reproduced does not', () => {
+  assert.equal(blocksGate(B({ status: 'lead' }), cfg()), true);
+  assert.equal(blocksGate(B({ status: 'confirmed' }), cfg()), true);
+  assert.equal(blocksGate(B({ status: 'not_reproduced' }), cfg()), false);
+  assert.equal(blocksGate(B({ status: 'not_testable' }), cfg()), false);
+  assert.equal(blocksGate(B({ status: 'dismissed' }), cfg()), false);
+  assert.equal(blocksGate(B({ status: 'lead', severity: 'minor' }), cfg()), false); // below gate
+  assert.equal(blocksGate(B({ status: 'lead', category: 'style' }), cfg()), false); // out of scope
+  assert.equal(blocksGate(B({ status: 'lead', category: 'style' }), cfg({ securityOnly: false })), true);
+});
+
+test('blocksGate: legacy/absent status maps to preserve P2①', () => {
+  assert.equal(blocksGate(B({ status: 'blocking' }), cfg()), true);   // legacy blocking → lead → blocks
+  assert.equal(blocksGate(B({}), cfg()), true);                        // absent → lead → blocks
+  assert.equal(blocksGate(B({ status: 'lead' /* legacy meaning demoted */ }), cfg()), true); // new lead blocks
+});
+
+test('blocksGate: strict proofGate blocks only confirmed', () => {
+  assert.equal(blocksGate(B({ status: 'confirmed' }), cfg({ proofGate: true })), true);
+  assert.equal(blocksGate(B({ status: 'lead' }), cfg({ proofGate: true })), false);
+  assert.equal(blocksGate(B({ status: 'not_reproduced' }), cfg({ proofGate: true })), false);
+});
+
+const parse1 = (f) => parseFindings(JSON.stringify({ findings: [f] }), ['a.js']).findings[0];
+
+test('normalizeFinding adds schema fields with safe defaults', () => {
+  const f = parse1({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm',
+    cwe: 'CWE-862', owasp: 'API1:2023', cvss: 7.5 });
+  assert.equal(f.status, 'lead');
+  assert.equal(f.cwe, 'CWE-862');
+  assert.equal(f.owasp, 'API1:2023');
+  assert.equal(f.cvss, 7.5);
+  assert.equal(f.evidence, null);
+  assert.equal(f.proof, null);
+  assert.equal(typeof f.id, 'string');
+  const bad = parse1({ file: 'a.js', line: 1, severity: 'major', message: 'm', cwe: 42, cvss: 'high' });
+  assert.equal(bad.cwe, null);
+  assert.equal(bad.cvss, null);
+  for (const v of [11, -1, NaN, Infinity]) {
+    assert.equal(parse1({ file: 'a.js', line: 1, severity: 'major', message: 'm', cvss: v }).cvss, null, `cvss ${v}`);
+  }
+});
+
+test('finding id is stable across line-number rewording and distinct otherwise', () => {
+  const base = { file: 'a.js', line: 1, severity: 'major', category: 'security' };
+  const a = parse1({ ...base, message: 'BOLA at line 25' });
+  const b = parse1({ ...base, message: 'BOLA at line 31' });   // only digits differ
+  const c = parse1({ ...base, message: 'SSRF in fetch' });
+  assert.equal(a.id, b.id);
+  assert.notEqual(a.id, c.id);
+  const parse2 = (f) => parseFindings(JSON.stringify({ findings: [f] }), ['a.js', 'b.js']).findings[0];
+  const m = { ...base, message: 'BOLA at line 25' };
+  assert.notEqual(parse2(m).id, parse2({ ...m, file: 'b.js' }).id);               // file differs
+  assert.notEqual(parse2(m).id, parse2({ ...m, category: 'bug' }).id);            // category/rule differs
+});
+
+test('the JSON contract asks for cwe/owasp/cvss', () => {
+  const p = batchReviewPrompt({ files: [{ path: 'a.js', content: 'x' }], contextText: '' });
+  assert.match(p, /cwe/i);
+  assert.match(p, /owasp/i);
+  assert.match(p, /cvss/i);
+});
+
+const buildReportFor = (findings, config) =>
+  buildReport({ mode: 'test', meta: {}, results: [{ label: 'x', findings, summary: '' }], config });
+
+test('applyFindingPolicy marks test-file findings not_testable', () => {
+  const out = applyFindingPolicy([{ file: 'x.test.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'lead' }]);
+  assert.equal(out[0].status, 'not_testable');
+});
+
+test('checkFindings sets confirmed/proof/evidence, not_reproduced, and is fail-safe to lead', async () => {
+  const files = { 'a.js': 'export const x=1;\n' };
+  const f = () => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status: 'lead' });
+  const confirmed = (await runChecker([f()], files, 'confirmed'))[0];
+  assert.equal(confirmed.status, 'confirmed');
+  assert.equal(confirmed.proof.method, 'checking-pass');
+  assert.equal(confirmed.proof.line, 2);
+  assert.match(confirmed.evidence.snippet, /export const x=1;/);
+  assert.equal((await runChecker([f()], files, 'unconfirmed'))[0].status, 'not_reproduced');
+  assert.equal((await runChecker([f()], files, 'CRASH'))[0].status, 'lead'); // fail-safe
+});
+
+test('report gate uses blocksGate: default blocks lead not not_reproduced; strict blocks only confirmed', () => {
+  const mk = (status) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status });
+  const gate = (findings, over) => buildReportFor(findings, { severityGate: 'major', securityOnly: true, proofGate: false, ...over }).gateFailed;
+  assert.equal(gate([mk('lead')]), true);
+  assert.equal(gate([mk('not_reproduced')]), false);
+  assert.equal(gate([mk('lead')], { proofGate: true }), false);
+  assert.equal(gate([mk('confirmed')], { proofGate: true }), true);
+});
+
+test('eval matcher credits via blocksGate (not_reproduced is not a hit, lead is)', () => {
+  const gt = { vulnerabilities: [{ id: 'B1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [1, 1] }] }], decoys: [] };
+  const f = (status) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status });
+  assert.deepEqual(matchReport([f('lead')], gt).caughtVulnIds, ['B1']);
+  assert.deepEqual(matchReport([f('not_reproduced')], gt).caughtVulnIds, []);
 });
