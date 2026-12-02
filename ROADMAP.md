@@ -221,10 +221,10 @@ sub-projects ②/③.
       gets the finding, its code and the files it imports, and answers
       confirmed or not with the line it relied on. Unconfirmed findings become
       leads. First step toward the verifier (P5-03).
-- [ ] **P2-07** Extend findings with `id`, `cwe`, `owasp`, `cvss`, `rule`,
+- [x] **P2-07** Extend findings with `id`, `cwe`, `owasp`, `cvss`, `rule`,
       `evidence`, `status` (`lead`, `confirmed`, `not_reproduced`,
       `not_testable`, `dismissed`) and `proof`.
-- [ ] **P2-08** Only findings with a proof can fail the gate; everything else
+- [x] **P2-08** Only findings with a proof can fail the gate; everything else
       is a lead. Until proof tests and live replays exist (Phase 7), a finding
       confirmed by the checking pass (P2-06) counts as proven, and the rule
       sits behind a setting so the gate keeps working.
@@ -384,9 +384,13 @@ sub-projects ②/③.
 
 ## Next pull requests
 
-1. **P2-06** Checking pass for major and critical findings.
-2. **P2-01** to **P2-05** Finding-quality quick wins, each measured on the eval.
-3. **P1-06** Semgrep and CodeQL baselines alongside the recorded reviewer baseline.
+1. **P2-09** to **P2-12** Phase 2 interop & policy: SARIF export/import,
+   fingerprint suppression + baseline, YAML Block/Warn policy — all on the
+   P2-07 finding schema.
+2. **P1-06** Semgrep and CodeQL baselines alongside the recorded reviewer
+   baseline.
+3. Recall follow-up: tune the checking pass (SHOP-08/SHOP-20 misses), then
+   turn `proofGate` on with confidence.
 4. **P3-02** Coverage ledger and coverage section in the report.
 5. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
    masking.
