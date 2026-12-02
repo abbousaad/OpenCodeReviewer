@@ -130,17 +130,27 @@ function renderFindings() {
     $('findings').innerHTML = '<p class="empty">No findings match the filters.</p>';
     return;
   }
-  const { blocking, leads } = splitByStatus(shown);
+  const { blocking, leads } = splitByStatus(shown, report);
   $('findings').innerHTML = blocking.length ? renderFileGroups(blocking) : '<p class="empty">No blocking findings.</p>';
   $('leads-panel').classList.toggle('hidden', !leads.length);
   $('leads-count').textContent = `${leads.length}`;
   $('leads').innerHTML = renderFileGroups(leads, true);
 }
 
-// Leads are findings the checking pass or policy downgraded; they never gate.
-function splitByStatus(list) {
+// Leads are findings that do not block the gate by status/category (not
+// reproduced, not testable, dismissed, non-security). Mirrors blocksGate in
+// src/core/findings.js, ignoring severity so below-gate findings stay listed.
+function splitByStatus(list, cfg = {}) {
+  const STATES = ['lead', 'confirmed', 'not_reproduced', 'not_testable', 'dismissed'];
+  const CATS = ['security', 'bug', 'logic', 'business-rule'];
+  const blocks = (f) => {
+    const status = STATES.includes(f.status) ? f.status : 'lead';
+    if (status === 'not_testable' || status === 'dismissed') return false;
+    if (cfg.securityOnly !== false && !CATS.includes(f.category)) return false;
+    return cfg.proofGate ? status === 'confirmed' : status !== 'not_reproduced';
+  };
   const blocking = [], leads = [];
-  for (const f of list) (f.status === 'lead' ? leads : blocking).push(f);
+  for (const f of list) (blocks(f) ? blocking : leads).push(f);
   return { blocking, leads };
 }
 

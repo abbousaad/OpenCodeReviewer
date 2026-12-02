@@ -2,14 +2,15 @@
 // location, gated by severity/category. Pure — no disk, no model. See
 // docs/superpowers/specs/2026-11-30-eval-harness-design.md.
 
+import { blocksGate } from '../../src/core/findings.js';
+
 export const QUALIFY = { severities: ['major', 'critical'], categories: ['security', 'bug', 'logic', 'business-rule'] };
 export const DEFAULT_WINDOW = 3;
 
-const qualifies = (f) =>
-  QUALIFY.severities.includes(f.severity) &&
-  QUALIFY.categories.includes(f.category) &&
-  f.status !== 'lead' &&
-  Number.isFinite(f.line);
+// Historical qualify semantics, fixed independent of the user's settings.
+const QUALIFY_GATE = { severityGate: 'major', securityOnly: true, proofGate: false };
+
+const qualifies = (f) => blocksGate(f, QUALIFY_GATE) && Number.isFinite(f.line);
 
 // A location's [lo, hi] in the version under review (decoys may shift on `fixed`).
 function ranges(items, version) {

@@ -147,7 +147,7 @@ function normalizeFinding(f, fallbackFiles) {
     suggestion: typeof f.suggestion === 'string' ? f.suggestion : '',
     rule: typeof f.rule === 'string' ? f.rule : null,
     // Assigned by our pipeline, never trusted from the model.
-    status: 'blocking',
+    status: 'lead',
     cwe: typeof f.cwe === 'string' ? f.cwe : null,
     owasp: typeof f.owasp === 'string' ? f.owasp : null,
     cvss: Number.isFinite(f.cvss) && f.cvss >= 0 && f.cvss <= 10 ? f.cvss : null,

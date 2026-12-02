@@ -1,9 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { SEVERITY_ORDER, meetsGate } from './config.js';
+import { SEVERITY_ORDER } from './config.js';
+import { blocksGate } from './findings.js';
 import { sumUsage } from './opencodeClient.js';
 
 const SEVERITY_EMOJI = { critical: '🟥', major: '🟧', minor: '🟨', info: '🟦' };
+
+const withGateDefaults = (config) => ({ securityOnly: true, proofGate: false, ...config });
+
+// Display split: status/category/proof decide blocking-vs-lead; severity does
+// not (below-gate findings are still listed with the blocking ones, as in P2①).
+export const isBlocking = (f, config) => blocksGate(f, { ...withGateDefaults(config), severityGate: 'info' });
 
 /**
  * Aggregate review-unit results into a structured report + markdown.
@@ -26,14 +33,17 @@ export function buildReport({ mode, meta, results, contextWarning, config, findi
   for (const f of findings) counts[f.severity] = (counts[f.severity] || 0) + 1;
 
   const maxSeverity = highestSeverity(findings);
-  const gateFailed = findings.some((f) => f.status !== 'lead' && meetsGate(f.severity, config.severityGate));
-  const leadCount = findings.filter((f) => f.status === 'lead').length;
+  const gateConfig = withGateDefaults(config);
+  const gateFailed = findings.some((f) => blocksGate(f, gateConfig));
+  const leadCount = findings.filter((f) => !isBlocking(f, config)).length;
 
   return {
     mode,
     generatedAt: new Date().toISOString(),
     model: config.model,
     severityGate: config.severityGate,
+    securityOnly: config.securityOnly !== false,
+    proofGate: Boolean(config.proofGate),
     meta,
     contextWarning: contextWarning || null,
     counts,
@@ -119,8 +129,9 @@ export function renderMarkdown(report) {
   if (report.errors.length) {
     lines.push(`**Review incomplete.** Failed batches: ${report.errors.length}.`);
   }
-  const blocking = report.findings.filter((f) => f.status !== 'lead');
-  const leads = report.findings.filter((f) => f.status === 'lead');
+  const split = { securityOnly: report.securityOnly, proofGate: report.proofGate };
+  const blocking = report.findings.filter((f) => isBlocking(f, split));
+  const leads = report.findings.filter((f) => !isBlocking(f, split));
   const bc = { critical: 0, major: 0, minor: 0, info: 0 };
   for (const f of blocking) bc[f.severity] = (bc[f.severity] || 0) + 1;
   if (!report.errors.length || report.totalFindings) {
