@@ -6,7 +6,7 @@ import { checkFindings } from './checker.js';
  * (when enabled) re-verify blocking ones. `files` maps path -> content already in memory.
  */
 export async function refineFindings(results, { files, config, signal }) {
-  let findings = applyFindingPolicy(results.flatMap((r) => r.findings || []), { securityOnly: config.securityOnly !== false });
+  let findings = applyFindingPolicy(results.flatMap((r) => r.findings || []));
   if (config.checkFindings) findings = await checkFindings(findings, { files, config, signal });
   return findings;
 }

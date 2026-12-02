@@ -2028,6 +2028,9 @@ test('normalizeFinding adds schema fields with safe defaults', () => {
   const bad = parse1({ file: 'a.js', line: 1, severity: 'major', message: 'm', cwe: 42, cvss: 'high' });
   assert.equal(bad.cwe, null);
   assert.equal(bad.cvss, null);
+  for (const v of [11, -1, NaN, Infinity]) {
+    assert.equal(parse1({ file: 'a.js', line: 1, severity: 'major', message: 'm', cvss: v }).cvss, null, `cvss ${v}`);
+  }
 });
 
 test('finding id is stable across line-number rewording and distinct otherwise', () => {
@@ -2037,6 +2040,10 @@ test('finding id is stable across line-number rewording and distinct otherwise',
   const c = parse1({ ...base, message: 'SSRF in fetch' });
   assert.equal(a.id, b.id);
   assert.notEqual(a.id, c.id);
+  const parse2 = (f) => parseFindings(JSON.stringify({ findings: [f] }), ['a.js', 'b.js']).findings[0];
+  const m = { ...base, message: 'BOLA at line 25' };
+  assert.notEqual(parse2(m).id, parse2({ ...m, file: 'b.js' }).id);               // file differs
+  assert.notEqual(parse2(m).id, parse2({ ...m, category: 'bug' }).id);            // category/rule differs
 });
 
 test('the JSON contract asks for cwe/owasp/cvss', () => {

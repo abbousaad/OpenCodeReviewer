@@ -140,6 +140,9 @@ function renderFindings() {
 // Leads are findings that do not block the gate by status/category (not
 // reproduced, not testable, dismissed, non-security). Mirrors blocksGate in
 // src/core/findings.js, ignoring severity so below-gate findings stay listed.
+// MUST mirror blocksGate in src/core/findings.js (the canonical gate predicate):
+// this is browser code and cannot import it, so keep the status set, category
+// scoping and proofGate logic here in sync with it.
 function splitByStatus(list, cfg = {}) {
   const STATES = ['lead', 'confirmed', 'not_reproduced', 'not_testable', 'dismissed'];
   const CATS = ['security', 'bug', 'logic', 'business-rule'];
