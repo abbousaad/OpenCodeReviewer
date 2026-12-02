@@ -2005,3 +2005,36 @@ test('blocksGate: strict proofGate blocks only confirmed', () => {
   assert.equal(blocksGate(B({ status: 'lead' }), cfg({ proofGate: true })), false);
   assert.equal(blocksGate(B({ status: 'not_reproduced' }), cfg({ proofGate: true })), false);
 });
+
+const parse1 = (f) => parseFindings(JSON.stringify({ findings: [f] }), ['a.js']).findings[0];
+
+test('normalizeFinding adds schema fields with safe defaults', () => {
+  const f = parse1({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm',
+    cwe: 'CWE-862', owasp: 'API1:2023', cvss: 7.5 });
+  assert.equal(f.status, 'blocking');   // unchanged in this task; flips in Task 3
+  assert.equal(f.cwe, 'CWE-862');
+  assert.equal(f.owasp, 'API1:2023');
+  assert.equal(f.cvss, 7.5);
+  assert.equal(f.evidence, null);
+  assert.equal(f.proof, null);
+  assert.equal(typeof f.id, 'string');
+  const bad = parse1({ file: 'a.js', line: 1, severity: 'major', message: 'm', cwe: 42, cvss: 'high' });
+  assert.equal(bad.cwe, null);
+  assert.equal(bad.cvss, null);
+});
+
+test('finding id is stable across line-number rewording and distinct otherwise', () => {
+  const base = { file: 'a.js', line: 1, severity: 'major', category: 'security' };
+  const a = parse1({ ...base, message: 'BOLA at line 25' });
+  const b = parse1({ ...base, message: 'BOLA at line 31' });   // only digits differ
+  const c = parse1({ ...base, message: 'SSRF in fetch' });
+  assert.equal(a.id, b.id);
+  assert.notEqual(a.id, c.id);
+});
+
+test('the JSON contract asks for cwe/owasp/cvss', () => {
+  const p = batchReviewPrompt({ files: [{ path: 'a.js', content: 'x' }], contextText: '' });
+  assert.match(p, /cwe/i);
+  assert.match(p, /owasp/i);
+  assert.match(p, /cvss/i);
+});
