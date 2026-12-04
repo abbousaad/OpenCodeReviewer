@@ -68,6 +68,13 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
         : `opencode run failed: ${detail || err.signal || err.code || 'unknown error'}`;
   }
   const result = parseRunOutput(stdout);
+  // OpenCode 2.x prints no step_finish events; its session export has the usage.
+  if (!result.steps && result.sessionId && !signal?.aborted) {
+    const usage = await exportUsage(result.sessionId, { env, timeout });
+    if (usage) result.usage = usage;
+  }
+  delete result.steps;
+  delete result.sessionId;
   result.error ??= failure;
   if (result.error) Object.assign(result.usage, { partial: true, tokensPartial: true });
   result.retryable = Boolean(failure) && retryable;
@@ -83,6 +90,7 @@ function parseRunOutput(stdout) {
   let finished = 0;
   let lastReason;
   let error;
+  let sessionId;
 
   for (const line of stdout.split('\n')) {
     let event;
@@ -91,6 +99,7 @@ function parseRunOutput(stdout) {
     } catch {
       continue;
     }
+    if (typeof event?.sessionID === 'string') sessionId ??= event.sessionID;
     if (event?.type === 'text' && typeof event.part?.text === 'string') text.push(event.part.text);
     if (event?.type === 'error') {
       const detail = event.error?.data?.message ?? event.error?.message;
@@ -121,7 +130,33 @@ function parseRunOutput(stdout) {
 
   if (!finished || finished < started || lastReason === 'tool-calls') usage.tokensPartial = true;
   usage.partial ||= usage.tokensPartial;
-  return { text: text.join('').trim(), usage, error };
+  return { text: text.join('').trim(), usage, error, steps: finished, sessionId };
+}
+
+/** Session totals from `opencode session export`, or null when unavailable. */
+async function exportUsage(sessionId, { env, timeout }) {
+  try {
+    const args = ['session', 'export', ...(await runOptions), sessionId];
+    const { stdout } = await execFileP('opencode', args, { cwd: ROOT, env, timeout, maxBuffer: 32 * 1024 * 1024 });
+    return measure(JSON.parse(stdout).info);
+  } catch {
+    return null;
+  }
+}
+
+function measure({ tokens, cost } = {}) {
+  const usage = { inputTokens: null, outputTokens: null, costUsd: null, partial: false, tokensPartial: false };
+  const input = [tokens?.input, tokens?.cache?.read ?? 0, tokens?.cache?.write ?? 0];
+  const output = [tokens?.output, tokens?.reasoning ?? 0];
+  if (input.every(isTokenCount) && output.every(isTokenCount)) {
+    usage.inputTokens = input.reduce((sum, count) => sum + count, 0);
+    usage.outputTokens = output.reduce((sum, count) => sum + count, 0);
+  } else {
+    usage.tokensPartial = true;
+  }
+  if (Number.isFinite(cost) && cost > 0) usage.costUsd = cost;
+  usage.partial = usage.tokensPartial || usage.costUsd == null;
+  return usage;
 }
 
 function isTokenCount(value) {
