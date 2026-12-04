@@ -84,12 +84,12 @@ async function ciMode(repoRoot, options, config) {
   }
 
   // The diff path holds no full-file contents, so the checker leaves findings blocking.
-  const findings = await refineFindings(results, { files: {}, config });
+  const { findings, checks } = await refineFindings(results, { files: {}, config });
   const report = buildReport({
     mode: 'ci',
     findings,
     meta: { description: ctx.description, kind: ctx.kind, changedFiles: files, truncatedFiles },
-    results,
+    results: [...results, ...checks],
     contextWarning: context.warning,
     config,
   });

@@ -4,11 +4,13 @@ import { checkFindings } from './checker.js';
 /**
  * Collect the findings of the review results, apply the finding policy, then
  * (when enabled) re-verify blocking ones. `files` maps path -> content already in memory.
+ * `checks` holds one usage-only result per checker call, to add to the report's results.
  */
 export async function refineFindings(results, { files, config, signal }) {
   let findings = applyFindingPolicy(results.flatMap((r) => r.findings || []));
-  if (config.checkFindings) findings = await checkFindings(findings, { files, config, signal });
-  return findings;
+  const usage = [];
+  if (config.checkFindings) findings = await checkFindings(findings, { files, config, signal, usage });
+  return { findings, checks: usage.map((u) => ({ label: 'checking pass', usage: u })) };
 }
 
 /**

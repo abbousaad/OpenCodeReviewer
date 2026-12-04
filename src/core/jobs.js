@@ -304,7 +304,7 @@ async function rerun(job) {
     .filter(Boolean);
   const done = new Set(results.map((r) => r.label));
   // Retried batches get the same policy and checking pass; earlier findings are already final.
-  const refined = await refineFindings(results, { files: batchContents(batches), config: job.config, signal });
+  const { findings: refined, checks } = await refineFindings(results, { files: batchContents(batches), config: job.config, signal });
 
   // The earlier findings and usage stay as one result; failed batches that
   // did not run again keep their error.
@@ -317,12 +317,13 @@ async function rerun(job) {
       ...previous.summaries.map((s) => ({ label: s.label, summary: s.summary })),
       ...previous.errors.filter((e) => !done.has(e.label)).map((e) => ({ label: e.label, error: e.error })),
       ...results,
+      ...checks,
     ],
     contextWarning: previous.contextWarning,
     config: { ...job.config, prices: {} },
   });
   // The earlier usage was priced already; price the new calls on their own.
-  job.retry.usage = priceUsage(sumUsage(results.map((r) => r.usage)), job.config);
+  job.retry.usage = priceUsage(sumUsage([...results, ...checks].map((r) => r.usage)), job.config);
   job.report.usage = sumUsage([previous.usage, job.retry.usage]);
   if (previous.usage?.priced || job.retry.usage.priced) job.report.usage.priced = 'settings';
   job.progress = { total, done: total, current: null };

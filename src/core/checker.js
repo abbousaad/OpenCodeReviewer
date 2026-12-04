@@ -48,7 +48,7 @@ function snippetAround(content, line, radius = 2) {
   return lines.slice(Math.max(0, line - 1 - radius), Math.min(lines.length, line + radius)).join('\n');
 }
 
-async function checkOne(finding, { files, fileSet, config, signal }) {
+async function checkOne(finding, { files, fileSet, config, signal, usage }) {
   const content = files[finding.file];
   if (typeof content !== 'string') return finding;
   const sources = [[finding.file, content]];
@@ -59,6 +59,7 @@ async function checkOne(finding, { files, fileSet, config, signal }) {
       signal,
       timeoutSeconds: config.timeoutSeconds,
     });
+    usage.push(result.usage);
     if (result.error) return finding;
     const verdict = parseVerdict(result.text);
     if (!verdict) continue;
@@ -79,8 +80,9 @@ async function checkOne(finding, { files, fileSet, config, signal }) {
  * Re-verify each blocking finding at or above the gate with an isolated model
  * call. Confirmed ones get proof and evidence, unconfirmed ones become not_reproduced.
  * Any failure leaves the finding a lead (still blocking by default).
+ * The usage of each model call is pushed to `usage`.
  */
-export async function checkFindings(findings, { files, config, signal }) {
+export async function checkFindings(findings, { files, config, signal, usage = [] }) {
   const fileSet = new Set(Object.keys(files));
   const out = [];
   for (const finding of findings) {
@@ -92,7 +94,7 @@ export async function checkFindings(findings, { files, config, signal }) {
       continue;
     }
     try {
-      out.push(await checkOne(finding, { files, fileSet, config, signal }));
+      out.push(await checkOne(finding, { files, fileSet, config, signal, usage }));
     } catch {
       out.push(finding);
     }

@@ -53,6 +53,14 @@ if (args[1] === '--help') {
   console.log(standalone ? '  --standalone   Run with a private server' : 'opencode run [message..]');
   process.exit(0);
 }
+// OpenCode 2.x keeps a run's usage in its session export, not in step_finish events.
+if (args[0] === 'session' && args[1] === 'export') {
+  if (process.env.MOCK_REPLY !== 'v2' || args.at(-1) !== 'ses_mock' || args.includes('--standalone') !== standalone) process.exit(1);
+  console.log(JSON.stringify({ info: { cost: 0.00025, tokens: {
+    input: 200, output: 40, reasoning: 20, cache: { read: 60, write: 10 },
+  } } }));
+  process.exit(0);
+}
 const prompt = require('node:fs').readFileSync(0, 'utf8');
 if (args.includes('--standalone') !== standalone) process.exit(2);
 if (args[args.indexOf('--format') + 1] !== 'json') process.exit(2);
@@ -89,8 +97,8 @@ if (process.env.MOCK_DELAY_MS) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.MOCK_DELAY_MS));
 }
 trace('end');
-const emit = (type, part) => console.log(JSON.stringify({ type, part }));
-if (reply !== 'no-usage') {
+const emit = (type, part) => console.log(JSON.stringify({ type, sessionID: 'ses_mock', part }));
+if (reply !== 'no-usage' && reply !== 'v2') {
   for (const [id, reason] of [['one', 'tool-calls'], ['two', 'stop']]) {
     emit('step_start', {});
     if (reply === 'partial' && id === 'two') continue;
@@ -168,6 +176,7 @@ test('CI checks quoted filenames and fails closed', (t) => {
     ['retry-major', 'major', 1],
     ['partial', 'major', 0],
     ['no-usage', 'major', 0],
+    ['v2', 'major', 0],
     ['critical', 'typo', 2],
   ]) {
     const run = spawnSync(process.execPath, ['src/cli.js', 'ci', repo], {
@@ -1925,18 +1934,20 @@ if (!args.includes('check') || verdict === 'CRASH') { process.stderr.write('boom
 process.stdin.resume();
 process.stdin.on('end', () => {
   const text = JSON.stringify({ verdict, line: 2, reason: 'because' });
+  console.log(JSON.stringify({ type: 'step_start', part: {} }));
+  console.log(JSON.stringify({ type: 'step_finish', part: { id: 's', reason: 'stop', cost: 0.0001, tokens: { input: 10, output: 2 } } }));
   console.log(JSON.stringify({ type: 'text', part: { text } }));
 });
 `, { mode: 0o755 });
   return { bin, config: { model: 'x/y', severityGate: 'major', timeoutSeconds: 30 } };
 }
 
-async function runChecker(findings, files, verdict) {
+async function runChecker(findings, files, verdict, usage) {
   const { bin, config } = withFakeChecker(verdict);
   const saved = process.env.PATH;
   process.env.PATH = `${bin}${path.delimiter}${saved}`;
   try {
-    return await checkFindings(findings, { files, config });
+    return await checkFindings(findings, { files, config, usage });
   } finally {
     process.env.PATH = saved;
     rmSync(bin, { recursive: true, force: true });
@@ -1958,6 +1969,17 @@ test('checkFindings demotes unconfirmed, keeps confirmed, and is fail-safe', asy
   assert.deepEqual(mixed, [lead, minor]); // leads and below-gate findings are not re-checked
   const onError = await runChecker([blocking], files, 'CRASH');
   assert.equal(onError[0].status, 'lead'); // fail-safe: still blocks by default
+});
+
+test('checkFindings reports the usage of each checker call', async () => {
+  const files = { 'a.js': "export const x=1;\nexport const y=2;\n" };
+  const blocking = { file: 'a.js', line: 2, severity: 'major', category: 'security', message: 'm', status: 'lead' };
+  const minor = { ...blocking, severity: 'minor' };
+  const usage = [];
+  await runChecker([blocking, minor], files, 'confirmed', usage);
+  assert.equal(usage.length, 1); // the below-gate finding makes no call
+  assert.equal(usage[0].inputTokens, 10);
+  assert.equal(usage[0].costUsd, 0.0001);
 });
 
 test('checkFindings leaves a finding a lead when the checker reply is unparseable', async () => {

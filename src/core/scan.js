@@ -53,7 +53,7 @@ export async function reviewScan(plan, { config, signal, onProgress }) {
   const cancelled = Boolean(signal?.aborted);
   const finished = results.filter(Boolean);
   const contents = batchContents(batches);
-  const findings = await refineFindings(finished, { files: contents, config, signal });
+  const { findings, checks } = await refineFindings(finished, { files: contents, config, signal });
   return buildReport({
     mode: 'standalone',
     findings,
@@ -63,7 +63,7 @@ export async function reviewScan(plan, { config, signal, onProgress }) {
       truncatedFiles: truncated,
       ...(cancelled && { cancelled: true, skippedBatches: batches.length - finished.length }),
     },
-    results: finished,
+    results: [...finished, ...checks],
     contextWarning: context.warning,
     config,
   });
