@@ -26,7 +26,7 @@ function renderAlarms(falseAlarms = []) {
   if (!falseAlarms.length) { $('alarms').innerHTML = '<p class="faint">None.</p>'; return; }
   $('alarms').innerHTML = falseAlarms.map((a) => `<div class="finding">
     <span class="chip ${escapeHtml(a.severity || '')}">${escapeHtml(a.severity || '')}</span>
-    <code>${escapeHtml(a.version || '')}: ${escapeHtml(a.file || '')}:${a.line ?? '?'}</code>
+    <code>${a.run ? `run ${a.run} · ` : ''}${escapeHtml(a.version || '')}: ${escapeHtml(a.file || '')}:${a.line ?? '?'}</code>
     ${a.decoy ? `<span class="chip warn">decoy ${escapeHtml(a.decoy)}</span>` : ''}
     <span>${escapeHtml(a.message || '')}</span>
   </div>`).join('');

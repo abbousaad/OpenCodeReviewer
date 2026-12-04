@@ -1,8 +1,11 @@
+import path from 'node:path';
 import { blocksGate } from './findings.js';
 import { localImports } from './imports.js';
 import { runOpenCode } from './opencodeClient.js';
 
 const MAX_ATTEMPTS = 2;
+// Characters of related files sent with the flagged file to one checker call.
+const RELATED_BUDGET = 60_000;
 
 function checkPrompt(finding, sources, retry) {
   const blocks = sources.map(([p, content]) => `=== FILE: ${p} ===\n${content}`).join('\n\n');
@@ -20,7 +23,12 @@ ${blocks}
 
 Reply with ONLY a JSON object, no prose and no code fence:
 {"verdict": "confirmed" | "unconfirmed", "line": <integer line of the problem, or null>, "reason": "<one sentence>"}
-Use "confirmed" only if the code demonstrably has the problem. Use "unconfirmed" if it is not shown, is guarded elsewhere, or is speculation.${
+Use "confirmed" only if the code demonstrably has the problem. Use "unconfirmed" if:
+- a control in any file above prevents it, such as middleware or a permission check where the route
+  is mounted or declared, or a check in the caller or the function called;
+- it is generic hardening that no business rule or concrete exploit requires, such as missing database
+  CHECK constraints when the application code enforces the rule, or robustness against partial failure;
+- it is not shown or is speculation.${
     retry ? '\n\nOUTPUT RETRY: your previous reply was not valid JSON in this exact shape. Reply with only the JSON object.' : ''}`;
 }
 
@@ -48,11 +56,31 @@ function snippetAround(content, line, radius = 2) {
   return lines.slice(Math.max(0, line - 1 - radius), Math.min(lines.length, line + radius)).join('\n');
 }
 
+/**
+ * Files that can hold the control a finding says is missing: what the flagged
+ * file imports, what imports it (where routes are mounted), and its siblings in
+ * the same folder (routes beside an injected service), within RELATED_BUDGET.
+ */
+function relatedFiles(file, files, fileSet) {
+  const imports = localImports(file, files[file], fileSet);
+  const importers = [...fileSet].filter((other) => other !== file
+    && localImports(other, files[other], fileSet).includes(file));
+  const siblings = [...fileSet].filter((other) => other !== file
+    && path.posix.dirname(other) === path.posix.dirname(file)).sort();
+  const related = [];
+  let size = 0;
+  for (const other of new Set([...imports, ...importers, ...siblings])) {
+    if (size + files[other].length > RELATED_BUDGET) continue;
+    size += files[other].length;
+    related.push([other, files[other]]);
+  }
+  return related;
+}
+
 async function checkOne(finding, { files, fileSet, config, signal, usage }) {
   const content = files[finding.file];
   if (typeof content !== 'string') return finding;
-  const sources = [[finding.file, content]];
-  for (const dep of localImports(finding.file, content, fileSet)) sources.push([dep, files[dep]]);
+  const sources = [[finding.file, content], ...relatedFiles(finding.file, files, fileSet)];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const result = await runOpenCode(checkPrompt(finding, sources, attempt > 0), config.model, {
       agent: 'check',
