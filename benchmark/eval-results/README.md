@@ -67,12 +67,26 @@ sits beside the old ones for a before/after comparison. View the trend at
 | 2026-12-01 | deepseek-flash | 3 | 98.3% (95–100) | 63.7% (56–75) | 77.0% | 86.7% | 12.5% | 23 |
 | 2026-12-01 | deepseek-flash + P2① | 1 | 90.0% | 95.2% | 92.5% | 85.0% | 12.5% | 4 |
 | 2026-12-02 | deepseek-flash + P2②(default) | 1 | 90.0% | 91.3% | 90.6% | 85.0% | 12.5% | 8 |
+| 2026-12-04 | deepseek-flash + checker context/policy | 3 | 86.7% (80–90) | 96.9% (95–100) | 91.4% | 80.0% | 0.0% | 1.7/run |
 
 P2② (finding schema + off-by-default proof-gate) default-config parity check:
 recall/paired/decoy identical to P2①; the gate logic is proven unchanged, so
 the precision/false-alarm wobble (95.2%→91.3%, FA 4→8) is LLM run-to-run noise
 (the checker confirmed a different subset of findings), not a regression. N=3
 would tighten this.
+
+Checker context and policy (2026-12-04, N=3, \$0.36 per run): the checking
+pass now also sees the files that import the flagged file and its same-folder
+siblings, and answers unconfirmed for controls found there and for generic
+hardening. Precision 80.0% → 96.9%, decoy FP 8.3% → 0%, fixed false alarms
+3.7 → 1.7 per run. The recall dip (90.0% → 86.7%) is mostly the matcher, not
+lost bugs: SHOP-20 had been "caught" by a wrong finding (ship() lacks an
+ownership check — it is guarded by requirePermission in orders.routes.js) that
+sits on the SHOP-20 line; the checker now rejects it (3/3 demotions), so
+SHOP-20's real miss (shipping unpaid orders) shows. Likewise one SHOP-04
+demotion was a wrong race-condition claim. SHOP-08 is never reported at all,
+so it is a reviewer miss, not a checker one. Remaining false alarms: refunds
+committed before the provider call, and the invoice-number rowid reuse.
 
 P2① (finding precision: status/lead gate, security-scope + dedup policy,
 sharpened skills, checking pass) moved precision 55.8% → 95.2% and false

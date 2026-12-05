@@ -32,6 +32,17 @@ function parseArgs(argv) {
   return args;
 }
 
+/**
+ * Findings the checking pass marked not_reproduced, with the planted bug each
+ * would have caught (`vuln`), to tell a correct demotion from a lost catch.
+ */
+export function demotedFindings(findings, gt, { window, version, run }) {
+  return findings.filter((f) => f.status === 'not_reproduced').map((f) => {
+    const [vuln = null] = matchReport([{ ...f, status: 'lead' }], gt, { window, version }).caughtVulnIds;
+    return { run, version, file: f.file, line: f.line, severity: f.severity, message: f.message, reason: f.checkedReason ?? null, vuln };
+  });
+}
+
 export async function runEval({ caseDir, runs = 1, config, window = DEFAULT_WINDOW, outDir }) {
   const gt = JSON.parse(fs.readFileSync(path.join(caseDir, 'ground-truth.json'), 'utf8'));
   const vulnerableDir = path.join(caseDir, gt.vulnerable || 'vulnerable');
@@ -39,6 +50,7 @@ export async function runEval({ caseDir, runs = 1, config, window = DEFAULT_WIND
 
   const runMetrics = [];
   const falseAlarms = [];
+  const demoted = [];
   for (let i = 0; i < runs; i += 1) {
     const v = await scanCaseVersion(vulnerableDir, { config });
     const f = await scanCaseVersion(fixedDir, { config });
@@ -48,9 +60,11 @@ export async function runEval({ caseDir, runs = 1, config, window = DEFAULT_WIND
       vulnMatch, fixedMatch, groundTruth: gt,
       vulnReport: v.report, fixedReport: f.report, timeMs: v.timeMs + f.timeMs,
     }));
-    if (i === 0) {
-      for (const fa of vulnMatch.falseAlarms) falseAlarms.push({ version: 'vulnerable', ...fa });
-      for (const fa of fixedMatch.falseAlarms) falseAlarms.push({ version: 'fixed', ...fa });
+    const run = i + 1;
+    for (const fa of vulnMatch.falseAlarms) falseAlarms.push({ run, version: 'vulnerable', ...fa });
+    for (const fa of fixedMatch.falseAlarms) falseAlarms.push({ run, version: 'fixed', ...fa });
+    for (const [version, report] of [['vulnerable', v.report], ['fixed', f.report]]) {
+      demoted.push(...demotedFindings(report.findings, gt, { window, version, run }));
     }
   }
 
@@ -64,6 +78,7 @@ export async function runEval({ caseDir, runs = 1, config, window = DEFAULT_WIND
     aggregate: agg,
     perVuln: agg.perVuln,
     falseAlarms,
+    demoted,
     perRun: runMetrics.map((r) => ({ recall: r.recall, precision: r.precision, costUsd: r.costUsd, timeMs: r.timeMs })),
   };
   if (outDir) writeResults(outDir, results);
