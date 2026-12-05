@@ -53,6 +53,8 @@ export function buildReport({ mode, meta, results, contextWarning, config, findi
     status: errors.length ? 'incomplete' : 'complete',
     totalFindings: findings.length,
     usage: priceUsage(sumUsage(results.map(result => result.usage)), config),
+    // Secret values replaced before review calls, counted per call.
+    secretsMasked: results.reduce((sum, result) => sum + (result.secretsMasked ?? 0), 0),
     findings: sortFindings(findings),
     summaries,
     errors,
@@ -113,6 +115,7 @@ export function renderMarkdown(report) {
   lines.push(`- **Estimated review cost (USD):** ${cost}`);
   if (report.usage?.priced === 'settings') lines.push('- The cost uses the price set for this model in the settings.');
   if (partial) lines.push('- Some usage or pricing data was unavailable.');
+  if (report.secretsMasked) lines.push(`- **Secrets masked:** ${report.secretsMasked} value(s) were replaced before reaching the model.`);
   lines.push('');
 
   if (report.contextWarning) {
