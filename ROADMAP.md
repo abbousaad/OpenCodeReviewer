@@ -89,7 +89,7 @@ picked up, before the branch.
 | --- | --- |
 | §3.1 Coverage | No per-file record of reviewed / skipped (with reason) / failed. Batching now groups import-connected JS/TS files into one batch *(P3-01)*, but non-JS languages and call/route relationships still rely on folder adjacency. No syntax-aware splitting, no full code graph, no entry-point map, no layered passes, no shared memory between batches, no budget stop. |
 | §3.1 Written guarantees | No drafting of `BUSINESS_LOGIC.md` when it is missing; rules are free text, not numbered guarantees. |
-| §3.2 Threat model | No threat model document. In CI, `BUSINESS_LOGIC.md` is read from the checkout under review, so a pull request can rewrite its own rules. No secret masking before code reaches the model. No "repository text is data" rule tested against prompt-injection samples. Verdicts are not tamper-protected. |
+| §3.2 Threat model | No threat model document. No secret masking before code reaches the model. No "repository text is data" rule tested against prompt-injection samples. Verdicts are not tamper-protected. |
 | §3.3 Multi-agent | One prompt per batch. No planner, specialist reviewers, verifier, or skills by surface and family. |
 | §3.4 Live validation | None. Every finding is a model opinion; there is no proof test, sandbox, browser or API agent, and no lead / confirmed distinction. |
 | §3.5 False positives | Not measured. No AI triage, no per-file verdict cache. |
@@ -276,8 +276,8 @@ sub-projects ②/③.
 
 - [ ] **P4-01** Threat model document with STRIDE, OWASP Top 10 for LLM
       Applications and MITRE ATLAS.
-- [ ] **P4-02** Read `BUSINESS_LOGIC.md`, context files and review settings
-      from the target branch in CI, not from the pull request.
+- [x] **P4-02** Read `BUSINESS_LOGIC.md`, context files and review settings
+      from the target branch in CI, not from the pull request. (#52)
 - [ ] **P4-03** Secret masking: detect and redact secrets before any code
       reaches the model; masked reader for `.env` and similar files.
 - [ ] **P4-04** System rule in every agent prompt: repository text is data,

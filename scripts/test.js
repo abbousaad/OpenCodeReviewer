@@ -14,6 +14,7 @@ import { extractSpecifiers, groupRelatedFiles, localImports, resolveImport } fro
 import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
 import { applyFindingPolicy, blocksGate, isTestFile } from '../src/core/findings.js';
 import { checkFindings } from '../src/core/checker.js';
+import { baseReader } from '../src/core/baseFiles.js';
 import { buildReport, renderMarkdown } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
@@ -82,6 +83,9 @@ for (const rule of ['A10:2025', 'API1:2023', 'API10:2023']) {
 }
 for (const expected of (process.env.MOCK_CONTEXT || '').split(',').filter(Boolean)) {
   if (!prompt.includes(expected)) process.exit(2);
+}
+for (const forbidden of (process.env.MOCK_FORBID || '').split(',').filter(Boolean)) {
+  if (prompt.includes(forbidden)) process.exit(2);
 }
 const reply = process.env.MOCK_REPLY;
 if (process.env.MOCK_EXPECT_KEY !== undefined && process.env.DEEPSEEK_API_KEY !== process.env.MOCK_EXPECT_KEY) process.exit(2);
@@ -160,11 +164,13 @@ test('CI checks quoted filenames and fails closed', (t) => {
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
   const commit = (...args) => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture', ...args);
   git('init', '-q');
-  commit('--allow-empty');
-  const filename = 'café.js';
-  writeFileSync(path.join(repo, filename), 'export const changed = true;\n');
+  // The rules live on the base: CI reads them from there, not from the change.
   writeFileSync(path.join(repo, 'REVIEW_CONTEXT.md'), 'ARCHITECTURE_RULE');
   writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'OWNER_ACCESS_RULE');
+  git('add', '.');
+  commit();
+  const filename = 'café.js';
+  writeFileSync(path.join(repo, filename), 'export const changed = true;\n');
   git('add', '.');
   commit();
 
@@ -233,6 +239,60 @@ test('CI checks quoted filenames and fails closed', (t) => {
       if (reply === 'retry-major') assert.equal(report.counts.major, 1);
     }
   }
+});
+
+test('CI reads business rules and settings from the base, not the change', { timeout: 20000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  const commit = () => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
+  git('init', '-q');
+  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'OWNER_ACCESS_RULE');
+  writeFileSync(path.join(repo, 'app.js'), 'export const a = 1;\n');
+  git('add', '.');
+  commit();
+  // The change rewrites the rule it breaks and tries to exclude its own code.
+  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'PR_REWRITTEN_RULE');
+  writeFileSync(path.join(repo, 'review.config.json'), JSON.stringify({ exclude: ['evil.js'] }));
+  writeFileSync(path.join(repo, 'evil.js'), 'export const evil = true;\n');
+  git('add', '.');
+  commit();
+
+  const ci = (extraEnv, ...args) => spawnSync(process.execPath, ['src/cli.js', 'ci', repo, ...args], {
+    env: { ...env, REPORT_DIR: repo, MOCK_STANDALONE: '0', MOCK_REPLY: '', ...extraEnv },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  const run = ci({ MOCK_CONTEXT: 'OWNER_ACCESS_RULE', MOCK_FORBID: 'PR_REWRITTEN_RULE' }, '--base', 'HEAD^');
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /business rules and settings from the base [0-9a-f]{12}/);
+  assert.match(run.stderr, /BUSINESS_LOGIC\.md differs from the base; the base version is used/);
+  assert.match(run.stderr, /review\.config\.json differs from the base/);
+  const report = JSON.parse(readFileSync(path.join(repo, 'review-report.json'), 'utf8'));
+  assert.ok(report.meta.changedFiles.includes('evil.js')); // the change's own exclude is ignored
+
+  // A pull request whose target branch was never fetched fails instead of reviewing without rules.
+  const unfetched = ci({ GITHUB_BASE_REF: 'not-fetched', REVIEW_BASE_REF: '', CI_MERGE_REQUEST_TARGET_BRANCH_NAME: '', GITEA_BASE_REF: '', BASE_REF: '' });
+  assert.equal(unfetched.status, 2, unfetched.stderr);
+  assert.match(unfetched.stderr, /Cannot read the business rules and settings from the base not-fetched/);
+});
+
+test('baseReader reads files at a commit and skips links and paths outside the repository', (t) => {
+  const repo = mkdtempSync(path.join(os.tmpdir(), 'base-reader-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  git('init', '-q');
+  mkdirSync(path.join(repo, 'docs'));
+  writeFileSync(path.join(repo, 'docs', 'RULES.md'), 'BASE_TEXT');
+  symlinkSync('/etc/hosts', path.join(repo, 'BUSINESS_LOGIC.md'));
+  git('add', '.');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'base');
+  writeFileSync(path.join(repo, 'docs', 'RULES.md'), 'CHANGED_TEXT');
+  const { read } = baseReader(repo, 'HEAD');
+  assert.equal(read('docs/RULES.md'), 'BASE_TEXT');
+  assert.equal(read('missing.md'), null);
+  assert.equal(read('BUSINESS_LOGIC.md'), null);
+  assert.equal(read('../outside.md'), null);
+  assert.throws(() => baseReader(repo, 'no-such-ref'), /Cannot read the business rules/);
 });
 
 test('CI reviews a unified diff without a Git checkout', (t) => {
@@ -627,10 +687,11 @@ test('CI --dry-run lists the batches a real run reviews without calling the mode
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
   const commit = () => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture', '--allow-empty');
   git('init', '-q');
+  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'OWNER_ACCESS_RULE');
+  git('add', '.');
   commit();
   for (let i = 1; i <= 4; i++) writeFileSync(path.join(repo, `file-${i}.js`), `export const value${i} = ${i};\n`);
   writeFileSync(path.join(repo, 'skipped.js'), 'export const skipped = true;\n');
-  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'OWNER_ACCESS_RULE');
   git('add', '.');
   commit();
   const explicit = path.join(root, 'ci.config.json');

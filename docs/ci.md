@@ -74,7 +74,8 @@ common ancestor. Omit it to compare the two revisions directly, for example
 before and after a push. `--head` defaults to `HEAD`. For an explicit direct
 comparison, callers can also set `REVIEW_BASE_REF` and `REVIEW_HEAD_REF`.
 Explicit refs take precedence over CI environment detection. Code is taken
-from the selected commits. Project context is read from the supplied directory.
+from the selected commits, and the business rules and settings from the base
+(see [below](#rules-and-settings-come-from-the-base)).
 
 ## Unified diff from any version control system
 
@@ -103,6 +104,22 @@ When no explicit input is supplied, the first available trigger wins:
 | Branch push | `CI_COMMIT_BEFORE_SHA` | `before..HEAD` |
 | Single commit | `REVIEW_COMMIT`, `CI_COMMIT_SHA` | `sha^..sha` |
 | Fallback | None | Last commit on the checkout |
+
+## Rules and settings come from the base
+
+When `ci` has a Git base (every trigger above except the first commit of a
+repository), it reads `BUSINESS_LOGIC.md`, the context file and the
+repository's `review.config.json` from the base commit, not from the change
+under review. A pull request therefore cannot delete the rule it breaks or
+exclude its own files from the review. If the change edits one of these
+files, the run warns that the base version is used; the new version applies
+once it is merged.
+
+The base must be in the checkout: if it cannot be read, for example because a
+pull request's target branch was not fetched, `ci` exits `2` instead of
+reviewing without rules. Fetch the full history (`fetch-depth: 0`) or the
+target branch. A `--diff` review and a repository's first commit have no
+base, so they read these files from the supplied directory.
 
 ## Pipeline examples
 
