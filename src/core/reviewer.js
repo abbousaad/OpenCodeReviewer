@@ -1,13 +1,14 @@
 import { runOpenCode, sumUsage } from './opencodeClient.js';
 import { diffReviewPrompt, batchReviewPrompt, parseFindings } from './prompts.js';
+import { maskSecrets } from './secrets.js';
 
 /**
  * Review one group of diff hunks (CI mode).
  * @param {object} unit - { label, diffText, files }
  */
 export async function reviewDiffUnit(unit, { config, contextText }) {
-  const prompt = diffReviewPrompt({ diffText: unit.diffText, contextText });
-  return failClipped(await review(prompt, config, unit.label, unit.files), unit);
+  const { text: prompt, count } = maskSecrets(diffReviewPrompt({ diffText: unit.diffText, contextText }));
+  return { ...failClipped(await review(prompt, config, unit.label, unit.files), unit), secretsMasked: count };
 }
 
 /**
@@ -15,9 +16,9 @@ export async function reviewDiffUnit(unit, { config, contextText }) {
  * @param {object} batch - { label, files: [{ path, content }] }
  */
 export async function reviewBatch(batch, { config, contextText, signal }) {
-  const prompt = batchReviewPrompt({ files: batch.files, contextText });
+  const { text: prompt, count } = maskSecrets(batchReviewPrompt({ files: batch.files, contextText }));
   const fileNames = batch.files.map((f) => f.path);
-  return failClipped(await review(prompt, config, batch.label, fileNames, signal), batch);
+  return { ...failClipped(await review(prompt, config, batch.label, fileNames, signal), batch), secretsMasked: count };
 }
 
 // Code the model never saw cannot pass the gate: keep the findings, mark the batch failed.

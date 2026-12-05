@@ -313,7 +313,7 @@ async function rerun(job) {
     meta: previous.meta,
     findings: [...previous.findings, ...refined],
     results: [
-      { label: 'previous', findings: previous.findings, usage: previous.usage },
+      { label: 'previous', findings: previous.findings, usage: previous.usage, secretsMasked: previous.secretsMasked },
       ...previous.summaries.map((s) => ({ label: s.label, summary: s.summary })),
       ...previous.errors.filter((e) => !done.has(e.label)).map((e) => ({ label: e.label, error: e.error })),
       ...results,
