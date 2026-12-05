@@ -85,10 +85,11 @@ export class ConfigError extends Error {}
  * Build the effective config. Later layers win: built-in defaults, the bundled
  * review.config.json, the dashboard's saved `settings`, the reviewed repo's
  * review.config.json (REPO_KEYS only), the `configPath` file, environment
- * variables, then `overrides`.
+ * variables, then `overrides`. With `repoRead` (`{ commit, read(rel) }`, the
+ * base commit in CI), the reviewed repo's file is read from that commit.
  * The result lists the files read in `sources` and ignored repo keys in `warnings`.
  */
-export function loadConfig({ repoRoot, configPath, settings, overrides = {} } = {}) {
+export function loadConfig({ repoRoot, configPath, settings, overrides = {}, repoRead } = {}) {
   const sources = [];
   const warnings = [];
   let cfg = merge(DEFAULTS, {});
@@ -106,9 +107,11 @@ export function loadConfig({ repoRoot, configPath, settings, overrides = {} } = 
     sources.push('saved settings');
   }
 
-  const repoPath = repoRoot && findRepoConfig(repoRoot);
+  const repoPath = repoRead
+    ? repoRead.read(CONFIG_FILE) !== null && `${CONFIG_FILE} at ${repoRead.commit.slice(0, 12)}`
+    : repoRoot && findRepoConfig(repoRoot);
   if (repoPath && repoPath !== (bundled && fs.realpathSync(bundledPath))) {
-    const repo = readConfigFile(repoPath);
+    const repo = repoRead ? parseConfig(repoRead.read(CONFIG_FILE), repoPath) : readConfigFile(repoPath);
     const ignored = Object.keys(repo).filter((key) => !REPO_KEYS.includes(key));
     if (ignored.length) {
       warnings.push(`${repoPath}: ignored ${ignored.join(', ')}. Set these with --config, environment variables or flags.`);
@@ -184,6 +187,10 @@ function readConfigFile(file, { optional = false } = {}) {
     if (optional && err.code === 'ENOENT') return null;
     throw new ConfigError(`Could not read config file ${file}: ${err.code || err.message}`);
   }
+  return parseConfig(text, file);
+}
+
+function parseConfig(text, file) {
   let layer;
   try {
     layer = JSON.parse(text);
