@@ -19,6 +19,7 @@ import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
 import { writeResults, formatTable } from './eval/results.js';
+import { demotedFindings } from './eval/run.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -1980,6 +1981,52 @@ test('checkFindings reports the usage of each checker call', async () => {
   assert.equal(usage.length, 1); // the below-gate finding makes no call
   assert.equal(usage[0].inputTokens, 10);
   assert.equal(usage[0].costUsd, 0.0001);
+});
+
+test('checkFindings shows imports, importers and same-folder files, within a budget', async () => {
+  const bin = mkdtempSync(path.join(os.tmpdir(), 'fake-check-'));
+  const log = path.join(bin, 'prompt.txt');
+  writeFileSync(path.join(bin, 'opencode'), `#!/usr/bin/env node
+if (process.argv.includes('--help')) process.exit(0);
+const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(log)}, fs.readFileSync(0, 'utf8'));
+console.log(JSON.stringify({ type: 'text', part: { text: '{"verdict":"unconfirmed","line":null,"reason":"guarded"}' } }));
+`, { mode: 0o755 });
+  const files = {
+    'src/orders/orders.service.js': "import '../db.js';\nexport const ship = () => 1;\n",
+    'src/db.js': 'DB_FILE\n',
+    'src/app.js': "import './orders/orders.service.js';\nAPP_FILE\n",
+    'src/orders/orders.routes.js': 'ROUTES_FILE\n',
+    'src/other/huge.js': 'HUGE_FILE' + 'x'.repeat(70_000),
+    'src/orders/huge.js': 'BIG_SIBLING' + 'x'.repeat(70_000),
+  };
+  const finding = { file: 'src/orders/orders.service.js', line: 2, severity: 'major', category: 'security', message: 'm', status: 'lead' };
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  try {
+    const [checked] = await checkFindings([finding], { files, config: { model: 'x/y', severityGate: 'major', timeoutSeconds: 30 } });
+    assert.equal(checked.status, 'not_reproduced');
+    const prompt = readFileSync(log, 'utf8');
+    for (const marker of ['DB_FILE', 'APP_FILE', 'ROUTES_FILE']) assert.ok(prompt.includes(marker), marker);
+    assert.ok(!prompt.includes('HUGE_FILE')); // unrelated
+    assert.ok(!prompt.includes('BIG_SIBLING')); // over the budget
+    assert.match(prompt, /mounted or declared/);
+    assert.match(prompt, /generic hardening/);
+  } finally {
+    process.env.PATH = saved;
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test('demotedFindings lists not_reproduced findings and the bug each would have caught', () => {
+  const gt = { vulnerabilities: [{ id: 'B1', locations: [{ file: 'a.js', lines: [10, 12] }] }], decoys: [] };
+  const findings = [
+    { file: 'a.js', line: 11, severity: 'major', category: 'security', message: 'lost', status: 'not_reproduced', checkedReason: 'r' },
+    { file: 'b.js', line: 1, severity: 'major', category: 'security', message: 'noise', status: 'not_reproduced' },
+    { file: 'a.js', line: 11, severity: 'major', category: 'security', message: 'kept', status: 'confirmed' },
+  ];
+  const demoted = demotedFindings(findings, gt, { window: 3, version: 'vulnerable', run: 2 });
+  assert.deepEqual(demoted.map((d) => [d.message, d.vuln, d.run, d.reason]), [['lost', 'B1', 2, 'r'], ['noise', null, 2, null]]);
 });
 
 test('checkFindings leaves a finding a lead when the checker reply is unparseable', async () => {
