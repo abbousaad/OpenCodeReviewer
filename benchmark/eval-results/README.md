@@ -67,6 +67,7 @@ sits beside the old ones for a before/after comparison. View the trend at
 | 2026-12-01 | deepseek-flash | 3 | 98.3% (95–100) | 63.7% (56–75) | 77.0% | 86.7% | 12.5% | 23 |
 | 2026-12-01 | deepseek-flash + P2① | 1 | 90.0% | 95.2% | 92.5% | 85.0% | 12.5% | 4 |
 | 2026-12-02 | deepseek-flash + P2②(default) | 1 | 90.0% | 91.3% | 90.6% | 85.0% | 12.5% | 8 |
+| 2026-12-04 | deepseek-flash + P2②(default) | 3 | 90.0% (90–90) | 80.0% (74–83) | 84.6% | 86.7% | 8.3% | 3.7/run |
 | 2026-12-04 | deepseek-flash + checker context/policy | 3 | 86.7% (80–90) | 96.9% (95–100) | 91.4% | 80.0% | 0.0% | 1.7/run |
 
 P2② (finding schema + off-by-default proof-gate) default-config parity check:
@@ -74,6 +75,17 @@ recall/paired/decoy identical to P2①; the gate logic is proven unchanged, so
 the precision/false-alarm wobble (95.2%→91.3%, FA 4→8) is LLM run-to-run noise
 (the checker confirmed a different subset of findings), not a regression. N=3
 would tighten this.
+
+The N=3 run (2026-12-04) does not support the "noise" reading: precision
+averages 80.0% and even its best run (83.3%) sits below both N=1 results, so
+the 91–95% figures look like favourable draws and ~80% is the realistic level.
+It does not say whether P2② caused a drop or P2①'s N=1 was simply high — an
+N=3 run of P2① would separate them. Recall is a flat 90% in all three runs but
+the missed bugs rotate: SHOP-08 (timing-safe compare) 0/3, SHOP-01, SHOP-03
+and SHOP-20 2/3 each; SHOP-14 (SSRF) is caught 3/3 but paired only 1/3 (the
+same spot is flagged on fixed). Fewer alarms on correct code than either N=1
+run: 3.7 per run, decoy FP 8.3%. Token and cost totals read 0: usage capture
+was broken at the time (fixed in #48).
 
 Checker context and policy (2026-12-04, N=3, \$0.36 per run): the checking
 pass now also sees the files that import the flagged file and its same-folder
