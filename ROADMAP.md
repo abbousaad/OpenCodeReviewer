@@ -400,7 +400,7 @@ beyond one test app. Everything else on this roadmap can follow v1.0.
 
 **Trust the gate**
 
-- [ ] **P4-02** Business rules, context and settings come from the target
+- [x] **P4-02** Business rules, context and settings come from the target
       branch in CI, so a pull request cannot rewrite the rules it is judged by.
 - [ ] **P4-03** Secrets are masked before any code reaches the model.
 - [ ] **P2-11** Inline suppressions and a baseline file, so a false alarm
@@ -426,10 +426,9 @@ coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 
 In v1.0 checklist order:
 
-1. **P4-02** Business rules from the target branch in CI.
-2. **P4-03** Secret masking.
-3. **P2-11** Suppressions and baseline file (#14).
-4. **P1-09** Claim-aware matcher, then re-score the shop runs.
-5. **P10-06** OpenCode 1.x and 2.x in CI.
-6. **P1-08** Second benchmark case.
-7. **P10-07** Release v1.0.0.
+1. **P4-03** Secret masking.
+2. **P2-11** Suppressions and baseline file (#14).
+3. **P1-09** Claim-aware matcher, then re-score the shop runs.
+4. **P10-06** OpenCode 1.x and 2.x in CI.
+5. **P1-08** Second benchmark case.
+6. **P10-07** Release v1.0.0.
