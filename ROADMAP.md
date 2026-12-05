@@ -186,6 +186,9 @@ finding model and coverage data to build on.
 - [ ] **P1-08** At least one large real-world repository with planted bugs,
       to measure coverage, cost and time where the context window matters
       (§3.1, §6).
+- [ ] **P1-09** Matcher credits a finding only when its claim fits the bug
+      (class or cited rule), not by location alone: a wrong finding on a
+      bug's line currently counts as a catch (SHOP-20, SHOP-04 in #50).
 
 ### Phase 2: Finding quality and proof-based reporting (§3.4, §3.5, §3.6, contribution 9)
 
@@ -381,16 +384,52 @@ sub-projects ②/③.
 - [ ] **P10-04** Publish the tool, the benchmark and the results as open
       source.
 - [ ] **P10-05** Thesis report and final presentation.
+- [ ] **P10-06** Supported OpenCode versions: CI runs the suite against the
+      pinned 1.x and the current 2.x (2.x changed `run --format json` and
+      silently broke cost tracking, #48), and the docs state the range.
+- [ ] **P10-07** Release basics: version `1.0.0`, a tag, a CHANGELOG, a
+      published Docker image, and the "Gaps against the brief" table brought
+      up to date.
+
+## v1.0 release checklist
+
+v1.0 means a team can put OpenCodeReviewer in front of its pull requests and
+trust the gate: the reviewed code cannot switch it off, secrets do not leave
+the repository, a false alarm can be dismissed, and the published numbers hold
+beyond one test app. Everything else on this roadmap can follow v1.0.
+
+**Trust the gate**
+
+- [ ] **P4-02** Business rules, context and settings come from the target
+      branch in CI, so a pull request cannot rewrite the rules it is judged by.
+- [ ] **P4-03** Secrets are masked before any code reaches the model.
+- [ ] **P2-11** Inline suppressions and a baseline file, so a false alarm
+      does not block a pipeline for good.
+
+**Trust the numbers**
+
+- [ ] **P1-09** Matcher credits findings by claim, not location alone.
+- [ ] **P1-08** A second, larger benchmark case, so precision and recall are
+      not measured on one app only.
+
+**Ship it**
+
+- [ ] **P10-06** Supported OpenCode versions tested in CI.
+- [ ] **P10-07** Release basics: `1.0.0`, tag, CHANGELOG, published image,
+      up-to-date gaps table.
+
+Not needed for v1.0: SARIF and other integrations (P2-09, P2-10, P2-12), the
+coverage ledger (P3-02), multi-agent review (Phase 5), live validation
+(Phase 7), memory (Phase 8), and tool comparisons (P1-06, P10-01).
 
 ## Next pull requests
 
-1. **P2-09** to **P2-12** Phase 2 interop & policy: SARIF export/import,
-   fingerprint suppression + baseline, YAML Block/Warn policy — all on the
-   P2-07 finding schema.
-2. **P1-06** Semgrep and CodeQL baselines alongside the recorded reviewer
-   baseline.
-3. Recall follow-up: tune the checking pass (SHOP-08/SHOP-20 misses), then
-   turn `proofGate` on with confidence.
-4. **P3-02** Coverage ledger and coverage section in the report.
-5. **P4-02**, **P4-03** Business rules from the target branch in CI; secret
-   masking.
+In v1.0 checklist order:
+
+1. **P4-02** Business rules from the target branch in CI.
+2. **P4-03** Secret masking.
+3. **P2-11** Suppressions and baseline file (#14).
+4. **P1-09** Claim-aware matcher, then re-score the shop runs.
+5. **P10-06** OpenCode 1.x and 2.x in CI.
+6. **P1-08** Second benchmark case.
+7. **P10-07** Release v1.0.0.
