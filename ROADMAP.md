@@ -89,7 +89,7 @@ picked up, before the branch.
 | --- | --- |
 | §3.1 Coverage | No per-file record of reviewed / skipped (with reason) / failed. Batching now groups import-connected JS/TS files into one batch *(P3-01)*, but non-JS languages and call/route relationships still rely on folder adjacency. No syntax-aware splitting, no full code graph, no entry-point map, no layered passes, no shared memory between batches, no budget stop. |
 | §3.1 Written guarantees | No drafting of `BUSINESS_LOGIC.md` when it is missing; rules are free text, not numbered guarantees. |
-| §3.2 Threat model | No threat model document. In CI, `BUSINESS_LOGIC.md` is read from the checkout under review, so a pull request can rewrite its own rules. No secret masking before code reaches the model. No "repository text is data" rule tested against prompt-injection samples. Verdicts are not tamper-protected. |
+| §3.2 Threat model | No threat model document. No secret masking before code reaches the model. No "repository text is data" rule tested against prompt-injection samples. Verdicts are not tamper-protected. |
 | §3.3 Multi-agent | One prompt per batch. No planner, specialist reviewers, verifier, or skills by surface and family. |
 | §3.4 Live validation | None. Every finding is a model opinion; there is no proof test, sandbox, browser or API agent, and no lead / confirmed distinction. |
 | §3.5 False positives | Not measured. No AI triage, no per-file verdict cache. |
@@ -276,8 +276,8 @@ sub-projects ②/③.
 
 - [ ] **P4-01** Threat model document with STRIDE, OWASP Top 10 for LLM
       Applications and MITRE ATLAS.
-- [ ] **P4-02** Read `BUSINESS_LOGIC.md`, context files and review settings
-      from the target branch in CI, not from the pull request.
+- [x] **P4-02** Read `BUSINESS_LOGIC.md`, context files and review settings
+      from the target branch in CI, not from the pull request. (#52)
 - [ ] **P4-03** Secret masking: detect and redact secrets before any code
       reaches the model; masked reader for `.env` and similar files.
 - [ ] **P4-04** System rule in every agent prompt: repository text is data,
@@ -400,7 +400,7 @@ beyond one test app. Everything else on this roadmap can follow v1.0.
 
 **Trust the gate**
 
-- [ ] **P4-02** Business rules, context and settings come from the target
+- [x] **P4-02** Business rules, context and settings come from the target
       branch in CI, so a pull request cannot rewrite the rules it is judged by.
 - [ ] **P4-03** Secrets are masked before any code reaches the model.
 - [ ] **P2-11** Inline suppressions and a baseline file, so a false alarm
@@ -426,10 +426,9 @@ coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 
 In v1.0 checklist order:
 
-1. **P4-02** Business rules from the target branch in CI.
-2. **P4-03** Secret masking.
-3. **P2-11** Suppressions and baseline file (#14).
-4. **P1-09** Claim-aware matcher, then re-score the shop runs.
-5. **P10-06** OpenCode 1.x and 2.x in CI.
-6. **P1-08** Second benchmark case.
-7. **P10-07** Release v1.0.0.
+1. **P4-03** Secret masking.
+2. **P2-11** Suppressions and baseline file (#14).
+3. **P1-09** Claim-aware matcher, then re-score the shop runs.
+4. **P10-06** OpenCode 1.x and 2.x in CI.
+5. **P1-08** Second benchmark case.
+6. **P10-07** Release v1.0.0.

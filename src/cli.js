@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { ConfigError, MAX_CONCURRENCY, MODEL_PATTERN, SEVERITY_ORDER, isConcurrency, loadConfig } from './core/config.js';
@@ -6,6 +7,7 @@ import { detectGitContext } from './core/gitContext.js';
 import { computeDiffUnits } from './core/diff.js';
 import { computePatchUnits } from './core/patch.js';
 import { readContextFile } from './core/contextFile.js';
+import { baseReader } from './core/baseFiles.js';
 import { reviewDiffUnit, runUnits } from './core/reviewer.js';
 import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
 import { refineFindings } from './core/refine.js';
@@ -41,18 +43,37 @@ function logProgress(p) {
   }
 }
 
-async function ciMode(repoRoot, options, config) {
-  console.log(`[OpenCodeReviewer] CI review of ${repoRoot}`);
-  logConfig(config);
-
-  const ctx = options.diff
+/** The Git scope of a ci run; a --diff run has none. */
+function ciContext(repoRoot, options) {
+  return options.diff
     ? { kind: 'patch', description: `Unified diff ${path.basename(options.diff)}` }
-    : await detectGitContext(repoRoot, {
+    : detectGitContext(repoRoot, {
       base: options.base,
       head: options.head,
       mergeBase: options['merge-base'],
     });
+}
+
+/** Say which trusted files the change edits: the base versions are the ones used. */
+function logTrustedChanges(repoRoot, trusted, context) {
+  for (const rel of new Set(['review.config.json', 'BUSINESS_LOGIC.md', ...context.paths])) {
+    let current = null;
+    try {
+      current = readFileSync(path.join(repoRoot, rel), 'utf8');
+    } catch {
+      // Absent in the checkout.
+    }
+    if (current !== trusted.read(rel)) {
+      console.warn(`[OpenCodeReviewer] ⚠️  ${rel} differs from the base; the base version is used. Changes to it apply once merged.`);
+    }
+  }
+}
+
+async function ciMode(repoRoot, options, config, ctx, trusted) {
+  console.log(`[OpenCodeReviewer] CI review of ${repoRoot}`);
+  logConfig(config);
   console.log(`[OpenCodeReviewer] scope: ${ctx.description} (${ctx.kind})`);
+  if (trusted) console.log(`[OpenCodeReviewer] business rules and settings from the base ${trusted.commit.slice(0, 12)}`);
 
   const { files, units } = options.diff
     ? await computePatchUnits(path.resolve(options.diff), config)
@@ -61,7 +82,8 @@ async function ciMode(repoRoot, options, config) {
   const truncatedFiles = [...new Set(units.filter((u) => u.truncated).flatMap((u) => u.files))];
   logTruncated(truncatedFiles);
 
-  const context = readContextFile(repoRoot, config);
+  const context = readContextFile(repoRoot, config, trusted?.read);
+  if (trusted) logTrustedChanges(repoRoot, trusted, context);
   if (!checkContext(context, config)) process.exit(2);
 
   if (options['dry-run']) {
@@ -237,12 +259,18 @@ async function main() {
       return;
     }
   }
+  // In ci, the rules and settings come from the base commit, so the change
+  // under review cannot rewrite them. --diff and an initial commit have no base.
+  const ctx = cmd === 'ci' ? await ciContext(repoRoot, options) : null;
   let config;
+  let trusted = null;
   try {
+    if (ctx?.base) trusted = baseReader(repoRoot, ctx.base);
     config = loadConfig({
       repoRoot,
       configPath: options.config,
       overrides: { severityGate: options.gate, model: options.model, concurrency: options.concurrency },
+      repoRead: trusted,
     });
   } catch (err) {
     if (!(err instanceof ConfigError)) throw err;
@@ -250,7 +278,8 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  await (cmd === 'scan' ? scanMode : ciMode)(repoRoot, options, config);
+  if (cmd === 'scan') await scanMode(repoRoot, options, config);
+  else await ciMode(repoRoot, options, config, ctx, trusted);
 }
 
 main().catch((err) => {

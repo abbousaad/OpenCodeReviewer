@@ -31,7 +31,8 @@ Settings are applied in this order, and later sources win:
    only `contextFile`, `contextFileAliases`, `batch`, `diff`, `include` and
    `exclude`. Other keys are ignored with a warning, because the code under
    review must not choose its own model, gate, context requirement or request
-   rate.
+   rate. In `ci` with a Git base, this file is read from the base commit, so a
+   change cannot alter its own review (see [CI mode](ci.md#rules-and-settings-come-from-the-base)).
 4. The file passed with `--config`. It can set every key.
 5. The `OC_MODEL`, `SEVERITY_GATE`, `MAX_PARALLEL_REVIEWS` and `OC_TIMEOUT_MS`
    environment variables.

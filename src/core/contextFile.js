@@ -9,24 +9,25 @@ export const MISSING_CONTEXT_WARNING =
 const BUSINESS_LOGIC_FILE = 'BUSINESS_LOGIC.md';
 
 /**
- * Read business rules and the first available project context file from `repoRoot`.
+ * Read business rules and the first available project context file from `repoRoot`,
+ * or with `read(rel) -> text | null` (the base commit in CI) when given.
  * Returns { found, path, paths, text, warning }.
  */
-export function readContextFile(repoRoot, config) {
+export function readContextFile(repoRoot, config, read) {
   const candidates = config.contextFileAliases?.length
     ? config.contextFileAliases
     : [config.contextFile];
 
   const files = [];
   for (const rel of candidates) {
-    const file = readContext(repoRoot, rel);
+    const file = read ? readWith(read, rel) : readContext(repoRoot, rel);
     if (file) {
       files.push(file);
       break;
     }
   }
 
-  const businessLogic = readContext(repoRoot, BUSINESS_LOGIC_FILE);
+  const businessLogic = read ? readWith(read, BUSINESS_LOGIC_FILE) : readContext(repoRoot, BUSINESS_LOGIC_FILE);
   if (businessLogic && !files.some((file) => file.absolutePath === businessLogic.absolutePath)) {
     files.push(businessLogic);
   }
@@ -41,6 +42,11 @@ export function readContextFile(repoRoot, config) {
     text,
     warning: files.length ? null : MISSING_CONTEXT_WARNING,
   };
+}
+
+function readWith(read, rel) {
+  const text = read(rel);
+  return text === null ? null : { path: rel, absolutePath: path.posix.normalize(rel), text };
 }
 
 function readContext(repoRoot, rel) {
