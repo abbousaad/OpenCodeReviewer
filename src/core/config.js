@@ -110,7 +110,9 @@ export function loadConfig({ repoRoot, configPath, settings, overrides = {}, rep
   const repoPath = repoRead
     ? repoRead.read(CONFIG_FILE) !== null && `${CONFIG_FILE} at ${repoRead.commit.slice(0, 12)}`
     : repoRoot && findRepoConfig(repoRoot);
-  if (repoPath && repoPath !== (bundled && fs.realpathSync(bundledPath))) {
+  // Reviewing the reviewer itself: its own file is the bundled one, already applied.
+  const self = bundled && repoRoot && isSameFile(path.join(repoRoot, CONFIG_FILE), bundledPath);
+  if (repoPath && !self) {
     const repo = repoRead ? parseConfig(repoRead.read(CONFIG_FILE), repoPath) : readConfigFile(repoPath);
     const ignored = Object.keys(repo).filter((key) => !REPO_KEYS.includes(key));
     if (ignored.length) {
@@ -170,6 +172,14 @@ function merge(cfg, layer) {
 }
 
 /** The repo's own config file, or null. Symlinks out of the repo are ignored. */
+function isSameFile(a, b) {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return false;
+  }
+}
+
 function findRepoConfig(repoRoot) {
   try {
     const file = resolveWithin(repoRoot, path.join(repoRoot, CONFIG_FILE));
