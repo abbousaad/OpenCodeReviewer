@@ -22,6 +22,7 @@ import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
 import { writeResults, formatTable } from './eval/results.js';
 import { demotedFindings } from './eval/run.js';
+import { applySuppressions, headLine, normalizeCode, parseBaseline, parseIgnores } from '../src/core/suppress.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -2355,4 +2356,106 @@ test('eval matcher credits via blocksGate (not_reproduced is not a hit, lead is)
   const f = (status) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status });
   assert.deepEqual(matchReport([f('lead')], gt).caughtVulnIds, ['B1']);
   assert.deepEqual(matchReport([f('not_reproduced')], gt).caughtVulnIds, []);
+});
+
+test('parseIgnores reads trailing and line-above markers with category and reason', () => {
+  const src = [
+    '// review-ignore: security -- validated upstream',
+    'query(sql);',
+    'run(cmd); # review-ignore -- fixture',
+    '/* review-ignore */',
+    '',
+    'eval(x);',
+  ].join('\n');
+  assert.deepEqual(parseIgnores(src), [
+    { code: 'query(sql);', category: 'security', reason: 'validated upstream' },
+    { code: 'run(cmd); # review-ignore -- fixture', category: null, reason: 'fixture' },
+    { code: '', category: null, reason: '' }, // applies to the blank line only
+  ]);
+});
+
+test('parseIgnores treats a leading -- as a comment opener', () => {
+  assert.deepEqual(parseIgnores('-- review-ignore: security -- reason\nSELECT 1;'), [
+    { code: 'SELECT 1;', category: 'security', reason: 'reason' },
+  ]);
+});
+
+test('normalizeCode collapses CRLF and whitespace and masks secrets', () => {
+  assert.equal(normalizeCode("  const  k = 'AKIAIOSFODNN7EXAMPLE';\r"), "const k = '[REDACTED aws-access-key]';");
+});
+
+test('parseBaseline rejects malformed files with a ConfigError naming the file', () => {
+  assert.deepEqual(parseBaseline(null, '.review-baseline.json'), []);
+  for (const bad of ['{', '{"version":2,"entries":[]}', '{"version":1}', '{"version":1,"entries":[{"file":"a.js"}]}']) {
+    assert.throws(() => parseBaseline(bad, '.review-baseline.json'), (e) => e instanceof ConfigError && /\.review-baseline\.json/.test(e.message));
+  }
+});
+
+function suppressRepo(t, files) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'oc-suppress-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [rel, content] of Object.entries(files)) writeFileSync(path.join(root, rel), content);
+  return root;
+}
+const sf = (over) => ({ file: 'a.js', line: 3, category: 'security', severity: 'critical', ...over });
+
+test('applySuppressions matches baseline entries after the line moves and lists stale ones', (t) => {
+  const baseline = JSON.stringify({ version: 1, entries: [
+    { file: 'a.js', category: 'security', code: 'query(sql);', reason: 'fixture' },
+    { file: 'a.js', category: 'security', code: 'gone();', reason: '' },
+  ] });
+  const root = suppressRepo(t, { 'a.js': 'x;\ny;\nquery(sql);\n', '.review-baseline.json': baseline });
+  const input = [sf()];
+  const { findings, suppression } = applySuppressions(input, { repoRoot: root, trusted: null, mode: 'local' });
+  assert.deepEqual(findings[0].suppressed, { by: 'baseline', reason: 'fixture' });
+  assert.equal(input[0].suppressed, undefined);
+  assert.equal(suppression.suppressedCount, 1);
+  assert.deepEqual(suppression.staleBaseline, [{ file: 'a.js', category: 'security', code: 'gone();', reason: '' }]);
+});
+
+test('applySuppressions: a category-qualified marker leaves other categories alone', (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\n// review-ignore: security -- ok\nquery(sql);\n' });
+  const { findings } = applySuppressions([sf(), sf({ category: 'bug' })], { repoRoot: root, trusted: null, mode: 'local' });
+  assert.deepEqual(findings[0].suppressed, { by: 'inline', reason: 'ok' });
+  assert.equal(findings[1].suppressed, undefined);
+});
+
+test('applySuppressions: in ci, a head-only marker is pending and a base marker applies after code moved', (t) => {
+  const head = suppressRepo(t, { 'a.js': 'x;\ny;\n// review-ignore -- why\nquery(sql);\nother();\n', 'b.js': '// review-ignore -- moved\nz();\n' });
+  const base = { 'a.js': 'query(sql);\n', 'b.js': 'q();\n// review-ignore\nz();\n' };
+  const trusted = { read: (rel) => base[rel] ?? null };
+  const { findings, suppression } = applySuppressions(
+    [sf({ line: 4 }), sf({ file: 'b.js', line: 2 })], { repoRoot: head, trusted, mode: 'ci' });
+  // a.js has no marker in the base: pending. b.js has one in the base: suppressed.
+  assert.equal(findings[0].suppressed, undefined);
+  assert.deepEqual(findings[1].suppressed, { by: 'inline', reason: '' });
+  assert.deepEqual(suppression.pendingSuppressions, [{ file: 'a.js', category: 'security', code: 'query(sql);', reason: 'why' }]);
+});
+
+test('applySuppressions: in ci without a base, suppressions are off', (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\n// review-ignore\nquery(sql);\n' });
+  const input = [sf()];
+  const { findings, suppression } = applySuppressions(input, { repoRoot: root, trusted: null, mode: 'ci' });
+  assert.equal(suppression.off, true);
+  assert.equal(findings, input);
+});
+
+test('applySuppressions never reads outside the repository and skips bad lines', (t) => {
+  const parent = mkdtempSync(path.join(os.tmpdir(), 'oc-suppress-out-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'repo');
+  mkdirSync(root);
+  writeFileSync(path.join(parent, 'outside.js'), '// review-ignore\nquery(sql);\n');
+  writeFileSync(path.join(root, 'a.js'), 'x;\ny;\nquery(sql);\n');
+  symlinkSync(path.join(parent, 'outside.js'), path.join(root, 'link.js'));
+  const bad = [
+    sf({ file: '../outside.js', line: 2 }), sf({ file: '/etc/hosts', line: 1 }), sf({ file: 'link.js', line: 2 }),
+    sf({ line: null }), sf({ line: 0 }), sf({ line: 999 }),
+  ];
+  const { findings, suppression } = applySuppressions(bad, { repoRoot: root, trusted: null, mode: 'local' });
+  assert.ok(findings.every((x) => x.suppressed === undefined));
+  assert.equal(suppression.suppressedCount, 0);
+  assert.equal(headLine(root, '../outside.js', 2), null);
+  assert.equal(headLine(root, 'a.js', 3), 'query(sql);');
+  assert.equal(headLine(root, 'a.js', 4), null);
 });

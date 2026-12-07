@@ -1,0 +1,147 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { ConfigError } from './config.js';
+import { resolveWithin } from './match.js';
+import { maskSecrets } from './secrets.js';
+
+const BASELINE_FILE = '.review-baseline.json';
+
+// `review-ignore` after a comment opener. A `--` before it opens an SQL/Lua
+// comment; only a `--` after it separates the reason.
+const MARKER = /(?:\/\/|#|--|\/\*)[ \t]*review-ignore(?![\w-])(?::[ \t]*([\w:.-]+))?(?:[ \t]*--[ \t]*(.*?))?[ \t]*(?:\*\/.*)?$/;
+const COMMENT_ONLY = /^\s*(?:\/\/|#|--|\/\*)/;
+
+/** Collapse whitespace (including a trailing \r) and mask secrets, so a line compares the same on any checkout. */
+export function normalizeCode(line) {
+  return maskSecrets(line.replace(/\s+/g, ' ').trim()).text;
+}
+
+/**
+ * Find `review-ignore` markers. A marker on a comment-only line applies to the
+ * next line; one after code applies to its own line. `code` is that line,
+ * normalized, so a marker keeps working when the code moves.
+ */
+export function parseIgnores(text) {
+  const lines = text.split('\n');
+  const out = [];
+  lines.forEach((line, i) => {
+    const m = MARKER.exec(line);
+    if (!m) return;
+    const target = COMMENT_ONLY.test(line) ? (lines[i + 1] ?? '') : line;
+    out.push({ code: normalizeCode(target), category: m[1] ?? null, reason: (m[2] ?? '').trim() });
+  });
+  return out;
+}
+
+/** Parse `.review-baseline.json`. `null` (no file) is an empty baseline; anything malformed is a ConfigError. */
+export function parseBaseline(text, source) {
+  if (text === null) return [];
+  const bad = (why) => new ConfigError(`${source}: ${why}`);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    throw bad(`not valid JSON (${err.message})`);
+  }
+  if (data?.version !== 1) throw bad('"version" must be 1');
+  if (!Array.isArray(data.entries)) throw bad('"entries" must be an array');
+  return data.entries.map((e, i) => {
+    for (const key of ['file', 'category', 'code']) {
+      if (typeof e?.[key] !== 'string') throw bad(`entry ${i} needs a string "${key}"`);
+    }
+    return { file: e.file, category: e.category, code: e.code, reason: typeof e.reason === 'string' ? e.reason : '' };
+  });
+}
+
+// Working-copy text of `file`, or null when it is outside the repository,
+// missing or not a regular file. `file` is model-provided, so never trusted.
+function readWorking(repoRoot, file) {
+  try {
+    const real = resolveWithin(repoRoot, path.resolve(repoRoot, file));
+    if (!real || !fs.statSync(real).isFile()) return null;
+    return fs.readFileSync(real, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function lineAt(text, line) {
+  if (text === null || !Number.isInteger(line)) return null;
+  const lines = text.split('\n');
+  if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+  return line >= 1 && line <= lines.length ? lines[line - 1] : null;
+}
+
+/** The working-copy line `line` (1-based) of `file`, or null when outside the repo, missing or out of range. */
+export function headLine(repoRoot, file, line) {
+  return lineAt(readWorking(repoRoot, file), line);
+}
+
+const entryKey = (file, category, code) => JSON.stringify([file, category, code]);
+
+/**
+ * Mark findings covered by the baseline or an inline marker with
+ * `suppressed: { by, reason }`, without mutating the inputs. In CI the rules
+ * come from the base commit (`trusted`); without one they are off. Locally
+ * they come from the working copy.
+ */
+export function applySuppressions(findings, { repoRoot, trusted, mode }) {
+  const ci = mode === 'ci';
+  const none = { off: false, suppressedCount: 0, staleBaseline: [], pendingSuppressions: [] };
+  if (ci && !trusted) return { findings, suppression: { ...none, off: true } };
+
+  const readRules = (rel) => {
+    if (ci) return path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..') ? null : trusted.read(rel);
+    return readWorking(repoRoot, rel);
+  };
+
+  const baseline = parseBaseline(readRules(BASELINE_FILE), BASELINE_FILE);
+  const byKey = new Map(baseline.map((e) => [entryKey(e.file, e.category, e.code), e]));
+
+  const cache = new Map(); // one read per file and source
+  const cached = (key, load) => {
+    if (!cache.has(key)) cache.set(key, load());
+    return cache.get(key);
+  };
+  const ignoresOf = (rel) => cached(`r:${rel}`, () => {
+    const text = readRules(rel);
+    return text === null ? [] : parseIgnores(text);
+  });
+  const headIgnoresOf = (rel) => cached(`h:${rel}`, () => {
+    const text = readWorking(repoRoot, rel);
+    return text === null ? [] : parseIgnores(text);
+  });
+  const headText = (rel) => cached(`t:${rel}`, () => readWorking(repoRoot, rel));
+  const covers = (marker, code, category) => marker.code === code && (marker.category === null || marker.category === category);
+
+  let suppressedCount = 0;
+  const pendingSuppressions = [];
+  const out = findings.map((finding) => {
+    const raw = lineAt(headText(finding.file), finding.line);
+    if (raw === null) return finding;
+    const code = normalizeCode(raw);
+    const entry = byKey.get(entryKey(finding.file, finding.category, code));
+    if (entry) {
+      suppressedCount++;
+      return { ...finding, suppressed: { by: 'baseline', reason: entry.reason } };
+    }
+    const marker = ignoresOf(finding.file).find((m) => covers(m, code, finding.category));
+    if (marker) {
+      suppressedCount++;
+      return { ...finding, suppressed: { by: 'inline', reason: marker.reason } };
+    }
+    if (ci) {
+      const pending = headIgnoresOf(finding.file).find((m) => covers(m, code, finding.category));
+      if (pending) pendingSuppressions.push({ file: finding.file, category: finding.category, code, reason: pending.reason });
+    }
+    return finding;
+  });
+
+  // Stale: the file is gone or no line has the entry's code any more.
+  const staleBaseline = baseline.filter((e) => {
+    const text = headText(e.file);
+    return text === null || !text.split('\n').some((l) => normalizeCode(l) === e.code);
+  });
+
+  return { findings: out, suppression: { off: false, suppressedCount, staleBaseline, pendingSuppressions } };
+}
