@@ -2,6 +2,7 @@ import path from 'node:path';
 import { blocksGate } from './findings.js';
 import { localImports } from './imports.js';
 import { runOpenCode } from './opencodeClient.js';
+import { maskSecrets } from './secrets.js';
 
 const MAX_ATTEMPTS = 2;
 // Characters of related files sent with the flagged file to one checker call.
@@ -98,7 +99,8 @@ async function checkOne(finding, { files, fileSet, config, signal, usage }) {
       status: 'confirmed',
       checkedLine: verdict.line,
       proof: { method: 'checking-pass', line, reason: verdict.reason },
-      evidence: { line, snippet: snippetAround(content, line) },
+      // The model saw masked code; the report must not show more than it did.
+      evidence: { line, snippet: maskSecrets(snippetAround(content, line)).text },
     };
   }
   return finding;

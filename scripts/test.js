@@ -796,6 +796,46 @@ test('maskSecrets replaces secret values on their own lines and leaves ordinary 
   assert.equal(maskSecrets(`a = 'AKIAIOSFODNN7EXAMPLE'; b = '${ghToken}'`).count, 2);
 });
 
+test('maskSecrets masks short, unquoted and property-style secret values', () => {
+  const cases = [
+    ["const password = 'hunter2';", "const password = '[REDACTED secret]';"],
+    ['spring.datasource.password=S3cretPass1', 'spring.datasource.password=[REDACTED secret]'],
+    ['db_password=S3cretPass1', 'db_password=[REDACTED secret]'],
+    ['  password: S3cretPass1', '  password: [REDACTED secret]'],
+    ['DB_PASSWORD=abc12345#tail99', 'DB_PASSWORD=[REDACTED secret]'],
+    ['DB_PASSWORD=p4ss#word123 # staging', 'DB_PASSWORD=[REDACTED secret] # staging'],
+    // References and code stay readable.
+    ['  token: req.headers.authorization,', '  token: req.headers.authorization,'],
+    ['password = get_password()', 'password = get_password()'],
+    ['  password: ${DB_PASSWORD}', '  password: ${DB_PASSWORD}'],
+  ];
+  for (const [input, expected] of cases) assert.equal(maskSecrets(input).text, expected, input);
+});
+
+test('maskSecrets runs in linear time on long runs of name characters', () => {
+  for (const input of ['a' + '.tokenx'.repeat(4000), 'A'.repeat(28000), 'x-password'.repeat(3000)]) {
+    const start = performance.now();
+    maskSecrets(input);
+    assert.ok(performance.now() - start < 100, `${input.slice(0, 20)}… took too long`);
+  }
+});
+
+test('maskSecrets leaves code between private key markers in string literals', () => {
+  const code = [
+    "const BEGIN = '-----BEGIN RSA PRIVATE KEY-----';",
+    'export function parse(pem) {',
+    '  return pem.split(BEGIN)[1];',
+    '}',
+    "const END = '-----END RSA PRIVATE KEY-----';",
+  ].join('\n');
+  assert.deepEqual(maskSecrets(code), { text: code, count: 0 });
+});
+
+test('maskSecrets keeps diff markers on the lines of a masked private key', () => {
+  const diff = '+-----BEGIN RSA PRIVATE KEY-----\n+MIIEpAIBAAKCAQEA\n+-----END RSA PRIVATE KEY-----\n+const after = 1;';
+  assert.equal(maskSecrets(diff).text, '+[REDACTED private-key]\n+\n+\n+const after = 1;');
+});
+
 test('secrets in code and business rules never reach the model, and the report counts them', { timeout: 30000 }, (t) => {
   const { root, repo, env } = fixture(t);
   writeFileSync(path.join(repo, 'app.js'), "export const awsKey = 'AKIAIOSFODNN7EXAMPLE';\nexport const ok = true;\n");
@@ -821,6 +861,45 @@ test('secrets in code and business rules never reach the model, and the report c
   assert.equal(report.secretsMasked, 2);
   assert.equal(report.findings[0].status, 'confirmed'); // the checker ran on the masked file
   assert.match(readFileSync(path.join(reports, 'review-report.md'), 'utf8'), /\*\*Secrets masked:\*\* 2 value\(s\)/);
+  // The checker's evidence snippet is masked too, so the report never holds the key.
+  assert.match(report.findings[0].evidence.snippet, /\[REDACTED aws-access-key\]/);
+  assert.doesNotMatch(readFileSync(path.join(reports, 'review-report.json'), 'utf8'), /AKIAIOSFODNN7EXAMPLE/);
+});
+
+test('a secret in the business rules is counted once, however many batches run', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'review.config.json'), JSON.stringify({ batch: { maxFiles: 1 } }));
+  writeFileSync(path.join(repo, 'a.js'), 'export const a = 1;\n');
+  writeFileSync(path.join(repo, 'b.js'), 'export const b = 2;\n');
+  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'Staging login: postgres://admin:Staging2024pw@db/x\n');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0' },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.equal(report.summaries.length, 2);
+  assert.equal(report.secretsMasked, 1);
+});
+
+test('a failed batch adds nothing to the masked count, so a rerun does not count it twice', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const fails = path.join(root, 'fails');
+  writeFileSync(path.join(repo, 'app.js'), "export const awsKey = 'AKIAIOSFODNN7EXAMPLE';\n");
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_FAILS: '2', MOCK_FAIL_MARKER: fails },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 3, run.stderr);
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.equal(report.errors.length, 1);
+  assert.equal(report.secretsMasked, 0);
 });
 
 test('scan demotes style findings and unconfirmed security findings to leads', { timeout: 30000 }, (t) => {

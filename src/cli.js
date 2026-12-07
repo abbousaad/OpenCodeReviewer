@@ -8,7 +8,7 @@ import { computeDiffUnits } from './core/diff.js';
 import { computePatchUnits } from './core/patch.js';
 import { readContextFile } from './core/contextFile.js';
 import { baseReader } from './core/baseFiles.js';
-import { reviewDiffUnit, runUnits } from './core/reviewer.js';
+import { contextSecrets, reviewDiffUnit, runUnits } from './core/reviewer.js';
 import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
 import { refineFindings } from './core/refine.js';
 import { buildReport, writeReportFiles, renderMarkdown, truncationWarning } from './core/report.js';
@@ -112,6 +112,7 @@ async function ciMode(repoRoot, options, config, ctx, trusted) {
     findings,
     meta: { description: ctx.description, kind: ctx.kind, changedFiles: files, truncatedFiles },
     results: [...results, ...checks],
+    contextSecrets: results.length ? contextSecrets(context.text) : 0,
     contextWarning: context.warning,
     config,
   });

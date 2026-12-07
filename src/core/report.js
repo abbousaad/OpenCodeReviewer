@@ -16,7 +16,7 @@ export const isBlocking = (f, config) => blocksGate(f, { ...withGateDefaults(con
  * Aggregate review-unit results into a structured report + markdown.
  * @returns {object} report
  */
-export function buildReport({ mode, meta, results, contextWarning, config, findings: refined }) {
+export function buildReport({ mode, meta, results, contextWarning, contextSecrets = 0, config, findings: refined }) {
   const findings = [];
   const summaries = [];
   const errors = [];
@@ -53,8 +53,8 @@ export function buildReport({ mode, meta, results, contextWarning, config, findi
     status: errors.length ? 'incomplete' : 'complete',
     totalFindings: findings.length,
     usage: priceUsage(sumUsage(results.map(result => result.usage)), config),
-    // Secret values replaced before review calls, counted per call.
-    secretsMasked: results.reduce((sum, result) => sum + (result.secretsMasked ?? 0), 0),
+    // Secret values replaced before review calls: in each reviewed batch, plus the context once.
+    secretsMasked: results.reduce((sum, result) => sum + (result.secretsMasked ?? 0), contextSecrets),
     findings: sortFindings(findings),
     summaries,
     errors,

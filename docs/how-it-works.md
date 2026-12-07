@@ -76,10 +76,13 @@ without its value being sent.
 Masked: AWS access keys, GitHub, Slack and Stripe tokens, Google API keys,
 `sk-` API keys, JWTs, private key blocks, passwords in URLs
 (`postgres://user:…@host`), and values assigned to secret-like names
-(`password`, `token`, `apiKey`, `client_secret`, `DB_PASSWORD=` in `.env`
-files). A value assigned to such a name is masked only when it looks like a
-secret (it has a digit or 16+ characters), so names like `'password_hash'`
-stay readable. The report states how many values were masked.
+(`password`, `token`, `apiKey`, `client_secret`), whether quoted in code or
+unquoted to the end of a line, as in `.env` (`DB_PASSWORD=…`), properties
+(`spring.datasource.password=…`) and YAML (`password: …`) files. A value
+assigned to such a name is masked only when it looks like a secret (it has a
+digit or 16+ characters), so names like `'password_hash'` stay readable. The
+report states how many values were masked: those in the reviewed code, plus
+those in the business rules and context files once per run.
 
 Masking is pattern-based: a secret in a format it does not know can still
 reach the model. Keep secrets out of the repository.

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { buildBatches } from './batcher.js';
 import { readContextFile } from './contextFile.js';
 import { resolveWithin } from './match.js';
-import { reviewBatch, runUnits } from './reviewer.js';
+import { contextSecrets, reviewBatch, runUnits } from './reviewer.js';
 import { buildReport } from './report.js';
 import { batchContents, refineFindings } from './refine.js';
 
@@ -64,6 +64,7 @@ export async function reviewScan(plan, { config, signal, onProgress }) {
       ...(cancelled && { cancelled: true, skippedBatches: batches.length - finished.length }),
     },
     results: [...finished, ...checks],
+    contextSecrets: finished.length ? contextSecrets(context.text) : 0,
     contextWarning: context.warning,
     config,
   });
