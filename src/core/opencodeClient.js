@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { ROOT } from './config.js';
+import { maskSecrets } from './secrets.js';
 
 const execFileP = promisify(execFile);
 let runOptions;
@@ -52,7 +53,8 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
     // Send the prompt on stdin: Linux caps one argument at 128 KiB (E2BIG).
     // A write error means OpenCode exited early, which the exit status reports.
     invocation.child.stdin.on('error', () => {});
-    invocation.child.stdin.end(prompt);
+    // Nothing reaches the model unmasked, whichever caller built the prompt.
+    invocation.child.stdin.end(maskSecrets(prompt).text);
     ({ stdout } = await invocation);
   } catch (err) {
     // Node's error message can include the prompt from the command arguments.

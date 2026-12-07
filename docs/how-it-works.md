@@ -65,6 +65,28 @@ also cuts the tokens per call: a one-line prompt took about 2,000 input tokens
 instead of 36,000 with OpenCode's default agent. A custom `OPENCODE_CONFIG`
 must define the same `review` agent.
 
+## Secret masking
+
+Every prompt is masked before it leaves for the model: review batches, diffs,
+business rules and context files, and checking-pass calls. Each secret value
+becomes a typed marker on its own line, such as `[REDACTED aws-access-key]`,
+so line numbers stay right and a hardcoded credential can still be reported
+without its value being sent.
+
+Masked: AWS access keys, GitHub, Slack and Stripe tokens, Google API keys,
+`sk-` API keys, JWTs, private key blocks, passwords in URLs
+(`postgres://user:…@host`), and values assigned to secret-like names
+(`password`, `token`, `apiKey`, `client_secret`), whether quoted in code or
+unquoted to the end of a line, as in `.env` (`DB_PASSWORD=…`), properties
+(`spring.datasource.password=…`) and YAML (`password: …`) files. A value
+assigned to such a name is masked only when it looks like a secret (it has a
+digit or 16+ characters), so names like `'password_hash'` stay readable. The
+report states how many values were masked: those in the reviewed code, plus
+those in the business rules and context files once per run.
+
+Masking is pattern-based: a secret in a format it does not know can still
+reach the model. Keep secrets out of the repository.
+
 ## Batches and large files
 
 A standalone `scan` groups files by relatedness before batching: it parses

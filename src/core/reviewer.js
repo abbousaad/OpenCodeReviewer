@@ -1,5 +1,6 @@
 import { runOpenCode, sumUsage } from './opencodeClient.js';
 import { diffReviewPrompt, batchReviewPrompt, parseFindings } from './prompts.js';
+import { maskSecrets } from './secrets.js';
 
 /**
  * Review one group of diff hunks (CI mode).
@@ -7,7 +8,7 @@ import { diffReviewPrompt, batchReviewPrompt, parseFindings } from './prompts.js
  */
 export async function reviewDiffUnit(unit, { config, contextText }) {
   const prompt = diffReviewPrompt({ diffText: unit.diffText, contextText });
-  return failClipped(await review(prompt, config, unit.label, unit.files), unit);
+  return counted(failClipped(await review(prompt, config, unit.label, unit.files), unit), unit.diffText);
 }
 
 /**
@@ -17,7 +18,21 @@ export async function reviewDiffUnit(unit, { config, contextText }) {
 export async function reviewBatch(batch, { config, contextText, signal }) {
   const prompt = batchReviewPrompt({ files: batch.files, contextText });
   const fileNames = batch.files.map((f) => f.path);
-  return failClipped(await review(prompt, config, batch.label, fileNames, signal), batch);
+  const code = batch.files.map((f) => f.content).join('\n');
+  return counted(failClipped(await review(prompt, config, batch.label, fileNames, signal), batch), code);
+}
+
+// runOpenCode masks every prompt; the report counts the values in the reviewed
+// code here, and the context once per run (contextSecrets), so a secret in the
+// business rules is not counted per batch. A failed batch counts nothing: a
+// rerun reviews it again and counts it then.
+function counted(result, code) {
+  return { ...result, secretsMasked: result.error ? 0 : maskSecrets(code).count };
+}
+
+/** How many values the context files had masked, for buildReport to add once. */
+export function contextSecrets(contextText) {
+  return contextText ? maskSecrets(contextText).count : 0;
 }
 
 // Code the model never saw cannot pass the gate: keep the findings, mark the batch failed.

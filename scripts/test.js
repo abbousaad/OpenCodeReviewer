@@ -15,6 +15,7 @@ import { batchReviewPrompt, parseFindings } from '../src/core/prompts.js';
 import { applyFindingPolicy, blocksGate, isTestFile } from '../src/core/findings.js';
 import { checkFindings } from '../src/core/checker.js';
 import { baseReader } from '../src/core/baseFiles.js';
+import { maskSecrets } from '../src/core/secrets.js';
 import { buildReport, renderMarkdown } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
 import { matchReport } from './eval/match.js';
@@ -66,6 +67,9 @@ if (args[0] === 'session' && args[1] === 'export') {
 const prompt = require('node:fs').readFileSync(0, 'utf8');
 if (args.includes('--standalone') !== standalone) process.exit(2);
 if (args[args.indexOf('--format') + 1] !== 'json') process.exit(2);
+for (const forbidden of (process.env.MOCK_FORBID || '').split(',').filter(Boolean)) {
+  if (prompt.includes(forbidden)) process.exit(2);
+}
 const agent = args[args.indexOf('--agent') + 1];
 if (agent === 'check') {
   // The checking pass: MOCK_CHECK is the verdict (default confirmed, so blocking findings stay blocking).
@@ -83,9 +87,6 @@ for (const rule of ['A10:2025', 'API1:2023', 'API10:2023']) {
 }
 for (const expected of (process.env.MOCK_CONTEXT || '').split(',').filter(Boolean)) {
   if (!prompt.includes(expected)) process.exit(2);
-}
-for (const forbidden of (process.env.MOCK_FORBID || '').split(',').filter(Boolean)) {
-  if (prompt.includes(forbidden)) process.exit(2);
 }
 const reply = process.env.MOCK_REPLY;
 if (process.env.MOCK_EXPECT_KEY !== undefined && process.env.DEEPSEEK_API_KEY !== process.env.MOCK_EXPECT_KEY) process.exit(2);
@@ -762,6 +763,143 @@ test('scan keeps findings on a split file blocking instead of checking one chunk
   assert.ok(report.meta.reviewedFiles.length === 1 && report.totalFindings >= 1, run.stderr);
   assert.equal(report.gateFailed, true);
   assert.equal(report.leadCount, 0);
+});
+
+test('maskSecrets replaces secret values on their own lines and leaves ordinary strings', () => {
+  const ghToken = `ghp_${'a'.repeat(36)}`;
+  const cases = [
+    ["const k = 'AKIAIOSFODNN7EXAMPLE';", "const k = '[REDACTED aws-access-key]';"],
+    [`token: '${ghToken}'`, "token: '[REDACTED github-token]'"],
+    [`key = 'sk_live_${'b'.repeat(24)}'`, "key = '[REDACTED stripe-key]'"],
+    [`apiKey: 'sk-${'c'.repeat(32)}'`, "apiKey: '[REDACTED api-key]'"],
+    [`const g = 'AIza${'d'.repeat(35)}';`, "const g = '[REDACTED google-api-key]';"],
+    ['auth = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N"', 'auth = "[REDACTED jwt]"'],
+    ["db = 'postgres://app:hunter2pass@db:5432/x'", "db = 'postgres://app:[REDACTED url-password]@db:5432/x'"],
+    ["jwtSecret: 'Sup3rS3cretValue',", "jwtSecret: '[REDACTED secret]',"],
+    ['"client_secret": "abcdefghijklmnopqrst"', '"client_secret": "[REDACTED secret]"'],
+    ['+DB_PASSWORD=s3cr3t-value-123', '+DB_PASSWORD=[REDACTED secret]'],
+    ['export API_TOKEN=Abc123456789', 'export API_TOKEN=[REDACTED secret]'],
+    // Ordinary strings stay readable.
+    ["passwordHash: 'password_hash',", "passwordHash: 'password_hash',"],
+    ["const tokenHeader = 'Authorization';", "const tokenHeader = 'Authorization';"],
+    ['API_TOKEN=changeme', 'API_TOKEN=changeme'],
+    ['const password = process.env.DB_PASSWORD;', 'const password = process.env.DB_PASSWORD;'],
+    ['  usage.outputTokens = output.reduce((sum, count) => sum + count, 0);', '  usage.outputTokens = output.reduce((sum, count) => sum + count, 0);'],
+    ['-e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY"', '-e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY"'],
+    ['token: "<your-token-here>"', 'token: "<your-token-here>"'],
+  ];
+  for (const [input, expected] of cases) assert.equal(maskSecrets(input).text, expected, input);
+  const key = '-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\nabc\n-----END RSA PRIVATE KEY-----\nconst after = 1;';
+  const masked = maskSecrets(key);
+  assert.equal(masked.text, '[REDACTED private-key]\n\n\n\nconst after = 1;'); // same line count
+  assert.equal(masked.count, 1);
+  assert.equal(maskSecrets(`a = 'AKIAIOSFODNN7EXAMPLE'; b = '${ghToken}'`).count, 2);
+});
+
+test('maskSecrets masks short, unquoted and property-style secret values', () => {
+  const cases = [
+    ["const password = 'hunter2';", "const password = '[REDACTED secret]';"],
+    ['spring.datasource.password=S3cretPass1', 'spring.datasource.password=[REDACTED secret]'],
+    ['db_password=S3cretPass1', 'db_password=[REDACTED secret]'],
+    ['  password: S3cretPass1', '  password: [REDACTED secret]'],
+    ['DB_PASSWORD=abc12345#tail99', 'DB_PASSWORD=[REDACTED secret]'],
+    ['DB_PASSWORD=p4ss#word123 # staging', 'DB_PASSWORD=[REDACTED secret] # staging'],
+    // References and code stay readable.
+    ['  token: req.headers.authorization,', '  token: req.headers.authorization,'],
+    ['password = get_password()', 'password = get_password()'],
+    ['  password: ${DB_PASSWORD}', '  password: ${DB_PASSWORD}'],
+  ];
+  for (const [input, expected] of cases) assert.equal(maskSecrets(input).text, expected, input);
+});
+
+test('maskSecrets runs in linear time on long runs of name characters', () => {
+  for (const input of ['a' + '.tokenx'.repeat(4000), 'A'.repeat(28000), 'x-password'.repeat(3000)]) {
+    const start = performance.now();
+    maskSecrets(input);
+    assert.ok(performance.now() - start < 100, `${input.slice(0, 20)}… took too long`);
+  }
+});
+
+test('maskSecrets leaves code between private key markers in string literals', () => {
+  const code = [
+    "const BEGIN = '-----BEGIN RSA PRIVATE KEY-----';",
+    'export function parse(pem) {',
+    '  return pem.split(BEGIN)[1];',
+    '}',
+    "const END = '-----END RSA PRIVATE KEY-----';",
+  ].join('\n');
+  assert.deepEqual(maskSecrets(code), { text: code, count: 0 });
+});
+
+test('maskSecrets keeps diff markers on the lines of a masked private key', () => {
+  const diff = '+-----BEGIN RSA PRIVATE KEY-----\n+MIIEpAIBAAKCAQEA\n+-----END RSA PRIVATE KEY-----\n+const after = 1;';
+  assert.equal(maskSecrets(diff).text, '+[REDACTED private-key]\n+\n+\n+const after = 1;');
+});
+
+test('secrets in code and business rules never reach the model, and the report counts them', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'app.js'), "export const awsKey = 'AKIAIOSFODNN7EXAMPLE';\nexport const ok = true;\n");
+  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'OWNER_ACCESS_RULE\nStaging login: postgres://admin:Staging2024pw@db/x\n');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: {
+      ...env,
+      REPORT_DIR: reports,
+      MOCK_STANDALONE: '0',
+      MOCK_CONTEXT: 'OWNER_ACCESS_RULE,[REDACTED aws-access-key],[REDACTED url-password]',
+      MOCK_FORBID: 'AKIAIOSFODNN7EXAMPLE,Staging2024pw',
+      // A blocking finding sends the file to the checker too, which must also see it masked.
+      MOCK_FINDINGS: JSON.stringify([{ severity: 'major', file: 'app.js', line: 1, category: 'security', message: 'hardcoded AWS key' }]),
+    },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 1, run.stderr); // the hardcoded key is still reported
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.equal(report.errors.length, 0);
+  assert.equal(report.secretsMasked, 2);
+  assert.equal(report.findings[0].status, 'confirmed'); // the checker ran on the masked file
+  assert.match(readFileSync(path.join(reports, 'review-report.md'), 'utf8'), /\*\*Secrets masked:\*\* 2 value\(s\)/);
+  // The checker's evidence snippet is masked too, so the report never holds the key.
+  assert.match(report.findings[0].evidence.snippet, /\[REDACTED aws-access-key\]/);
+  assert.doesNotMatch(readFileSync(path.join(reports, 'review-report.json'), 'utf8'), /AKIAIOSFODNN7EXAMPLE/);
+});
+
+test('a secret in the business rules is counted once, however many batches run', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'review.config.json'), JSON.stringify({ batch: { maxFiles: 1 } }));
+  writeFileSync(path.join(repo, 'a.js'), 'export const a = 1;\n');
+  writeFileSync(path.join(repo, 'b.js'), 'export const b = 2;\n');
+  writeFileSync(path.join(repo, 'BUSINESS_LOGIC.md'), 'Staging login: postgres://admin:Staging2024pw@db/x\n');
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0' },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.equal(report.summaries.length, 2);
+  assert.equal(report.secretsMasked, 1);
+});
+
+test('a failed batch adds nothing to the masked count, so a rerun does not count it twice', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const fails = path.join(root, 'fails');
+  writeFileSync(path.join(repo, 'app.js'), "export const awsKey = 'AKIAIOSFODNN7EXAMPLE';\n");
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_FAILS: '2', MOCK_FAIL_MARKER: fails },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 3, run.stderr);
+  const report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+  assert.equal(report.errors.length, 1);
+  assert.equal(report.secretsMasked, 0);
 });
 
 test('scan demotes style findings and unconfirmed security findings to leads', { timeout: 30000 }, (t) => {
