@@ -74,7 +74,7 @@ Trade-off accepted: another finding of the same category on the same line is
 suppressed too.
 
 The flagged line's text is read from the head version of the file (the
-checkout in CI, the scanned file in `scan`). It is passed through
+head commit in CI, the scanned file in `scan`). It is passed through
 `maskSecrets` before it is stored or compared, so a hardcoded secret on the
 flagged line never lands in the baseline file or the report (P4-03). (My call.) If the finding has no line, or
 the file or line cannot be read, the finding cannot be suppressed and stays as
@@ -145,8 +145,10 @@ overrides through platform APIs were considered and left out of v1.0.
 
 ### Building it: mark findings, keep them in the list (decided: option 1)
 
-A new `src/core/suppress.js` runs after `refineFindings` and before
-`buildReport`, in CI, scan and dashboard runs. It sets
+A new `src/core/suppress.js` runs inside `refineFindings` on the raw
+findings, before nearby findings merge (the suppressed state is part of the
+merge key, so a suppression never hides a neighbour), in CI, scan and
+dashboard runs. It sets
 `suppressed: { by: 'inline' | 'baseline', reason }` on each matching finding.
 It is a field, not a `status`: status is about verification, and a confirmed
 finding can also be an accepted risk.

@@ -56,15 +56,20 @@ Add `review-ignore` in a comment on the line the finding points at, or on a
 comment-only line directly above it:
 
 ```js
-db.query(sql); // review-ignore: sql-injection -- sql is built from a constant
+db.query(sql); // review-ignore: security -- sql is built from a constant
 // review-ignore -- internal tool, input is trusted
 eval(expr);
 ```
 
 - `: <category>` is optional. Without it, every category on that line is
-  suppressed.
+  suppressed. The categories are the ones findings carry: `bug`, `security`,
+  `performance`, `maintainability`, `style`, `logic` and `architecture`.
+  Case does not matter.
 - `-- <reason>` is optional. Give one, so the report shows why.
-- The comment can start with `//`, `#` or `--`, or sit inside `/* */`.
+- The comment can start with `//`, `#` or `--`, or sit inside `/* */`. HTML
+  comments (`<!-- -->`) are not recognised.
+- A marker above a blank line, or on the last line of a file, suppresses
+  nothing.
 
 ### Baseline file
 
@@ -76,7 +81,7 @@ eval(expr);
   "entries": [
     {
       "file": "src/db.js",
-      "category": "sql-injection",
+      "category": "security",
       "code": "db.query(sql);",
       "reason": "accepted risk"
     }
@@ -84,7 +89,9 @@ eval(expr);
 }
 ```
 
-Entries are sorted, one per finding. To record today's findings, run:
+`category` is one of the finding categories listed above. Entries are
+sorted, one per finding. An entry with an empty `code` matches nothing. To
+record today's findings, run:
 
 ```sh
 opencodereviewer scan /repo --write-baseline
@@ -95,7 +102,8 @@ so the exit code is `0` even when the gate would have failed. If the review
 is incomplete, the run exits `3` and writes nothing. A malformed baseline is a
 configuration error: any run exits `2` (a dashboard run fails) before the
 model is called. `--write-baseline` cannot be combined with
-`--dry-run`. Entries whose file is gone, or whose code is no longer in the
+`--dry-run`. Findings already suppressed by a `review-ignore` comment are not
+added. Entries whose file is gone, or whose code is no longer in the
 file, are stale: the report lists them, and `--write-baseline` drops them.
 
 ### How a finding is matched
