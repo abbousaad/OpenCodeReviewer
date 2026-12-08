@@ -27,8 +27,16 @@ export function formatTable(results) {
     `  F1:            ${pct(a.f1)}`,
     `  Paired recall: ${pct(a.pairedRecall)}`,
     `  Decoy FP rate: ${pct(a.decoyFpRate)}   Fixed false alarms: ${a.fixedFalseAlarms}`,
+    ...(results.matcher ? [`  Matcher:       ${matcherLine(results)}`] : []),
     `  Coverage:      ${pct(a.coverage)}`,
     `  Cost:          $${a.costUsd.toFixed(4)}   Time: ${(a.timeMs / 1000).toFixed(1)}s   Tokens: ${a.tokens.input} in / ${a.tokens.output} out`,
   ];
   return lines.join('\n');
+}
+
+// "claim (rejected on a bug's line: SHOP-04 ×1, SHOP-20 ×3)" or "location only".
+function matcherLine({ matcher, rejected = {} }) {
+  if (matcher !== 'claim') return 'location only';
+  const ids = Object.keys(rejected).sort();
+  return ids.length ? `claim (rejected on a bug's line: ${ids.map((id) => `${id} ×${rejected[id]}`).join(', ')})` : 'claim (none rejected)';
 }

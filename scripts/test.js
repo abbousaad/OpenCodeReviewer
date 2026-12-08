@@ -21,7 +21,8 @@ import { runUnits } from '../src/core/reviewer.js';
 import { matchReport, checkCweClasses } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
 import { writeResults, formatTable } from './eval/results.js';
-import { demotedFindings } from './eval/run.js';
+import { demotedFindings, scoreRuns, trimFinding } from './eval/run.js';
+import { rescore } from './eval/rescore.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -1953,6 +1954,67 @@ test('demotedFindings names a bug only when the claim fits', () => {
   const run = (rule) => demotedFindings([f(rule)], CLAIM_GT, { window: 3, version: 'vulnerable', run: 1, cweClasses: CWE })[0].vuln;
   assert.equal(run('R3'), null);
   assert.equal(run('R9'), 'S20');
+});
+
+// --- P1-09 eval: saved findings and re-scoring ---
+const scanReport = (findings) => ({ findings, meta: { reviewedFiles: ['o.js', 'p.js'], truncatedFiles: [] }, usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.01 } });
+const wrongClaim = () => ({ ...claim('o.js', 152, { rule: 'R3' }), status: 'lead' });
+const handScans = () => [
+  { timeMs: 100, vulnerable: scanReport([wrongClaim(), { ...claim('p.js', 20, { cwe: 'CWE-89' }), status: 'confirmed' }]), fixed: scanReport([wrongClaim()]) },
+  { timeMs: 120, vulnerable: scanReport([wrongClaim(), { ...claim('p.js', 30, { cwe: 'CWE-89' }), status: 'not_reproduced', checkedReason: 'r' }]), fixed: scanReport([]) },
+];
+const savedResults = (claims = true) => JSON.parse(JSON.stringify({
+  case: 'tiny', generatedAt: '2026-12-08T00:00:00.000Z', model: 'm', runs: 2, window: 3,
+  ...scoreRuns(handScans(), CLAIM_GT, { window: 3, cweClasses: CWE, claims }),
+  findings: handScans(),
+}));
+
+test('scoreRuns counts rejected findings per bug on the vulnerable version', () => {
+  const scored = scoreRuns(handScans(), CLAIM_GT, { window: 3, cweClasses: CWE });
+  assert.deepEqual(scored.rejected, { S20: 2 });
+});
+
+test('trimFinding keeps only the scored fields', () => {
+  const trimmed = trimFinding({ ...claim('o.js', 1, { rule: 'R1', cwe: 'CWE-1' }), status: 'lead', checkedReason: 'r', id: 'x', evidence: 'e' });
+  assert.deepEqual(Object.keys(trimmed).sort(), ['category', 'checkedReason', 'cwe', 'file', 'line', 'message', 'rule', 'severity', 'status']);
+});
+
+test('rescore reproduces the numbers of the run that saved the findings', () => {
+  const saved = savedResults();
+  const again = JSON.parse(JSON.stringify(rescore(saved, CLAIM_GT, { cweClasses: CWE })));
+  for (const key of ['aggregate', 'perVuln', 'falseAlarms', 'demoted', 'rejected']) assert.deepEqual(again[key], saved[key], key);
+  assert.equal(again.matcher, 'claim');
+  assert.equal(again.generatedAt, saved.generatedAt);
+  assert.ok(again.rescoredAt);
+});
+
+test('rescore --location-only credits the wrong claim again', () => {
+  const claimAware = rescore(savedResults(), CLAIM_GT, { cweClasses: CWE });
+  const location = rescore(savedResults(), CLAIM_GT, { cweClasses: CWE, claims: false });
+  assert.ok(location.aggregate.recall.mean > claimAware.aggregate.recall.mean);
+  assert.equal(location.matcher, 'location');
+  assert.deepEqual(location.rejected, {});
+});
+
+test('rescore refuses a results file without saved findings', (t) => {
+  assert.throws(() => rescore({ case: 'shop' }, CLAIM_GT, { cweClasses: CWE }), /cannot be re-scored/);
+  const root = mkdtempSync(path.join(os.tmpdir(), 'rescore-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const old = path.join(root, 'old.json');
+  writeFileSync(old, readFileSync('benchmark/eval-results/2026-12-04T16-45-19-199Z.json'));
+  const run = spawnSync(process.execPath, ['scripts/eval/rescore.js', old, '--out', path.join(root, 'out')], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes(old));
+  assert.throws(() => statSync(path.join(root, 'out')), { code: 'ENOENT' });
+});
+
+test('formatTable shows the matcher and rejections', () => {
+  const base = savedResults();
+  assert.match(formatTable({ ...base, matcher: 'claim', rejected: { 'SHOP-20': 3, 'SHOP-04': 1 } }), /Matcher: {7}claim \(rejected on a bug's line: SHOP-04 ×1, SHOP-20 ×3\)/);
+  assert.match(formatTable({ ...base, matcher: 'claim', rejected: {} }), /Matcher: {7}claim \(none rejected\)/);
+  assert.match(formatTable({ ...base, matcher: 'location' }), /Matcher: {7}location only/);
+  const { matcher, ...legacy } = base;
+  assert.doesNotMatch(formatTable(legacy), /Matcher:/);
 });
 
 // --- P1-03 eval: metrics + aggregation (Task 2) ---
