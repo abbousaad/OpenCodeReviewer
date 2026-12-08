@@ -13,6 +13,7 @@ import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
 import { refineFindings } from './core/refine.js';
 import { buildReport, writeReportFiles, renderMarkdown, truncationWarning } from './core/report.js';
 import { planScan, resolveSubdir, reviewScan } from './core/scan.js';
+import { applySuppressions, readBaseline, writeBaseline } from './core/suppress.js';
 
 function logConfig(config) {
   console.log(`[OpenCodeReviewer] config: ${config.sources.join(', ') || 'built-in defaults'}`);
@@ -34,6 +35,18 @@ function checkContext(context, config) {
   if (!config.contextFileRequired) return true;
   console.error('[OpenCodeReviewer] contextFileRequired=true — failing.');
   return false;
+}
+
+/** Say how many findings were suppressed, which suppressions wait for a merge, and when they are off. */
+function logSuppression(report) {
+  if (report.suppressionsOff) {
+    console.warn('[OpenCodeReviewer] ⚠️  suppressions are off: there is no base to read them from.');
+    return;
+  }
+  if (report.suppressedCount > 0) console.log(`[OpenCodeReviewer] ${report.suppressedCount} finding(s) suppressed`);
+  for (const p of report.pendingSuppressions) {
+    console.warn(`[OpenCodeReviewer] ⚠️  review-ignore on ${p.file} (${p.category}) is new in this change; it counts once merged.`);
+  }
 }
 
 function logProgress(p) {
@@ -69,7 +82,7 @@ function logTrustedChanges(repoRoot, trusted, context) {
   }
 }
 
-async function ciMode(repoRoot, options, config, ctx, trusted) {
+async function ciMode(repoRoot, options, config, ctx, trusted, headFiles) {
   console.log(`[OpenCodeReviewer] CI review of ${repoRoot}`);
   logConfig(config);
   console.log(`[OpenCodeReviewer] scope: ${ctx.description} (${ctx.kind})`);
@@ -96,6 +109,16 @@ async function ciMode(repoRoot, options, config, ctx, trusted) {
     return;
   }
 
+  // A malformed baseline fails the run before any model call.
+  try {
+    readBaseline({ repoRoot, trusted, mode: 'ci' });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
+
   let results = [];
   if (units.length) {
     const runnable = units.map((u) => ({
@@ -106,24 +129,44 @@ async function ciMode(repoRoot, options, config, ctx, trusted) {
   }
 
   // The diff path holds no full-file contents, so the checker leaves findings blocking.
-  const { findings, checks } = await refineFindings(results, { files: {}, config });
+  // The flagged lines are read from the head commit, so a working copy that differs cannot match a suppression.
+  const suppress = (list) => applySuppressions(list, { repoRoot, trusted, mode: 'ci', head: headFiles?.read });
+  let refined;
+  try {
+    refined = await refineFindings(results, { files: {}, config, suppress });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
+  const { findings, suppression, checks } = refined;
   const report = buildReport({
     mode: 'ci',
     findings,
+    suppression,
     meta: { description: ctx.description, kind: ctx.kind, changedFiles: files, truncatedFiles },
     results: [...results, ...checks],
     contextSecrets: results.length ? contextSecrets(context.text) : 0,
     contextWarning: context.warning,
     config,
   });
-  finishReport(report, repoRoot, config);
+  finishReport(report, repoRoot, config, options);
 }
 
 /** Review every file in the repository, or in one folder with --path. */
 async function scanMode(repoRoot, options, config) {
   console.log(`[OpenCodeReviewer] full review of ${repoRoot}`);
   logConfig(config);
-  const plan = await planScan(repoRoot, config, { subdir: options.path });
+  let plan;
+  try {
+    plan = await planScan(repoRoot, config, { subdir: options.path });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
   const scope = options.path ? ` in ${options.path}/` : '';
   console.log(`[OpenCodeReviewer] ${plan.files.length} file(s)${scope} to review in ${plan.batches.length} batch(es)`);
   logTruncated(plan.truncated);
@@ -139,13 +182,22 @@ async function scanMode(repoRoot, options, config) {
     return;
   }
 
-  const report = await reviewScan(plan, { config, onProgress: logProgress });
-  finishReport(report, repoRoot, config);
+  let report;
+  try {
+    report = await reviewScan(plan, { config, onProgress: logProgress });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
+  finishReport(report, repoRoot, config, options);
 }
 
 /** Write the report files and set the exit code: 0 pass, 1 gate failed, 3 incomplete. */
-function finishReport(report, repoRoot, config) {
+function finishReport(report, repoRoot, config, options) {
   const outDir = process.env.REPORT_DIR || repoRoot;
+  logSuppression(report);
   const { jsonPath, mdPath } = writeReportFiles(report, outDir);
   console.log('\n' + renderMarkdown(report));
   console.log(`\n[OpenCodeReviewer] reports written: ${mdPath}, ${jsonPath}`);
@@ -153,6 +205,17 @@ function finishReport(report, repoRoot, config) {
   if (report.errors.length) {
     console.error(`[OpenCodeReviewer] Review incomplete: ${report.errors.length} batch(es) failed.`);
     process.exitCode = 3;
+    return;
+  }
+  if (options['write-baseline']) {
+    try {
+      const { path: file, added, removed, total } = writeBaseline(repoRoot, report.findings, report.staleBaseline ?? []);
+      console.log(`[OpenCodeReviewer] baseline written: ${file} (+${added}, -${removed}, ${total} total)`);
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      console.error(`[OpenCodeReviewer] ${err.message}`);
+      process.exitCode = 2;
+    }
     return;
   }
   if (report.gateFailed) {
@@ -188,7 +251,7 @@ function printPlan(units) {
 
 async function main() {
   const common = `[--gate <${SEVERITY_ORDER.join('|')}>] [--model <provider/model>] [--config <file>]
-                           [--concurrency <1-${MAX_CONCURRENCY}>] [--dry-run]`;
+                           [--concurrency <1-${MAX_CONCURRENCY}>] [--dry-run | --write-baseline]`;
   const usage = `Usage: opencodereviewer ci [repoPath] [--base <ref> [--head <ref>] [--merge-base] | --diff <file>]
                            ${common}
        opencodereviewer scan [repoPath] [--path <folder>]
@@ -207,6 +270,7 @@ async function main() {
         config: { type: 'string' },
         concurrency: { type: 'string' },
         'dry-run': { type: 'boolean' },
+        'write-baseline': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
       allowPositionals: true,
@@ -238,6 +302,9 @@ async function main() {
       }
       options.concurrency = concurrency;
     }
+    if (options['write-baseline'] && options['dry-run']) {
+      throw new Error('--write-baseline cannot be combined with --dry-run');
+    }
     if (options.diff && (options.base || options.head || options['merge-base'])) {
       throw new Error('--diff cannot be combined with Git ref flags');
     }
@@ -265,8 +332,10 @@ async function main() {
   const ctx = cmd === 'ci' ? await ciContext(repoRoot, options) : null;
   let config;
   let trusted = null;
+  let headFiles = null;
   try {
     if (ctx?.base) trusted = baseReader(repoRoot, ctx.base);
+    if (trusted && ctx.head) headFiles = baseReader(repoRoot, ctx.head);
     config = loadConfig({
       repoRoot,
       configPath: options.config,
@@ -280,7 +349,7 @@ async function main() {
     return;
   }
   if (cmd === 'scan') await scanMode(repoRoot, options, config);
-  else await ciMode(repoRoot, options, config, ctx, trusted);
+  else await ciMode(repoRoot, options, config, ctx, trusted, headFiles);
 }
 
 main().catch((err) => {

@@ -22,6 +22,8 @@ import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
 import { writeResults, formatTable } from './eval/results.js';
 import { demotedFindings } from './eval/run.js';
+import { refineFindings } from '../src/core/refine.js';
+import { applySuppressions, headLine, normalizeCode, parseBaseline, parseIgnores, writeBaseline } from '../src/core/suppress.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -275,6 +277,215 @@ test('CI reads business rules and settings from the base, not the change', { tim
   const unfetched = ci({ GITHUB_BASE_REF: 'not-fetched', REVIEW_BASE_REF: '', CI_MERGE_REQUEST_TARGET_BRANCH_NAME: '', GITEA_BASE_REF: '', BASE_REF: '' });
   assert.equal(unfetched.status, 2, unfetched.stderr);
   assert.match(unfetched.stderr, /Cannot read the business rules and settings from the base not-fetched/);
+});
+
+// One critical security finding on app.js at `line`; the checking pass confirms it, so it blocks.
+const sqlFinding = (line) => JSON.stringify([{ severity: 'critical', file: 'app.js', line, category: 'security', message: 'SQL injection' }]);
+
+/** A Git repository whose base and head commits are written by `base` and `head` (maps of file → text). */
+function suppressionRepo(t, base, head) {
+  const { root, repo, env } = fixture(t);
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+  const commit = (files) => {
+    for (const [rel, text] of Object.entries(files)) writeFileSync(path.join(repo, rel), text);
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
+  };
+  git('init', '-q');
+  commit(base);
+  commit(head);
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  // `line` is the line of the one SQL finding, or the list of findings the model returns.
+  const ci = (line, ...args) => {
+    const findings = typeof line === 'number' ? sqlFinding(line) : JSON.stringify(line);
+    const run = spawnSync(process.execPath, ['src/cli.js', 'ci', repo, '--base', 'HEAD^', ...args], {
+      env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: findings },
+      encoding: 'utf8',
+      timeout: 15000,
+    });
+    let report = null;
+    try {
+      report = JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+    } catch {
+      // No report on a config error.
+    }
+    return { ...run, report };
+  };
+  return { root, repo, env, ci };
+}
+
+// Review calls the mock made, from its MOCK_TRACE file.
+const modelCalls = (tracePath) => {
+  try {
+    return readFileSync(tracePath, 'utf8').split('\n').filter((l) => l.startsWith('start ')).length;
+  } catch {
+    return 0;
+  }
+};
+
+const baselineFor = (code) => JSON.stringify({ version: 1, entries: [{ file: 'app.js', category: 'security', code, reason: 'accepted risk' }] });
+
+test('scan: an inline review-ignore at or above the gate passes the run', { timeout: 20000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  const scan = () => spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2) },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  const report = () => JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8'));
+
+  writeFileSync(path.join(repo, 'app.js'), '// a note\nquery(sql);\n');
+  const blocked = scan();
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.equal(report().suppressedCount, 0);
+
+  writeFileSync(path.join(repo, 'app.js'), '// review-ignore -- fixture\nquery(sql);\n');
+  const run = scan();
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(report().suppressedCount, 1);
+  assert.match(run.stdout, /\[OpenCodeReviewer\] 1 finding\(s\) suppressed/);
+
+  writeFileSync(path.join(repo, '.review-baseline.json'), '{not json');
+  const tracePath = path.join(root, 'trace');
+  const malformed = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2), MOCK_TRACE: tracePath },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(malformed.status, 2, malformed.stderr);
+  assert.match(malformed.stderr, /\[OpenCodeReviewer\] \.review-baseline\.json: not valid JSON/);
+  assert.equal(modelCalls(tracePath), 0);
+});
+
+test('CI: a review-ignore added by the change is ignored and listed as pending', { timeout: 20000 }, (t) => {
+  const { ci } = suppressionRepo(t, { 'app.js': 'query(sql);\n' }, { 'app.js': '// review-ignore -- fixture\nquery(sql);\n' });
+  const run = ci(2);
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.report.suppressedCount, 0);
+  assert.equal(run.report.pendingSuppressions[0].code, 'query(sql);');
+  assert.match(run.stderr, /review-ignore on app\.js \(security\) is new in this change; it counts once merged/);
+});
+
+test('CI: a review-ignore on the base still applies after the code moved', { timeout: 20000 }, (t) => {
+  const { ci } = suppressionRepo(t,
+    { 'app.js': '// review-ignore\nquery(sql);\n' },
+    { 'app.js': 'const a = 1;\nconst b = 2;\nconst c = 3;\n// review-ignore\nquery(sql);\n' });
+  const run = ci(5);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.report.suppressedCount, 1);
+
+  // Without a marker on the base, the same finding blocks.
+  const { ci: unmarked } = suppressionRepo(t,
+    { 'app.js': 'query(sql);\n' },
+    { 'app.js': 'const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nquery(sql);\n' });
+  assert.equal(unmarked(5).status, 1);
+});
+
+test('CI: the baseline is read from the base, not the change', { timeout: 20000 }, (t) => {
+  const { ci } = suppressionRepo(t,
+    { 'app.js': 'query(sql);\n' },
+    { 'app.js': 'const a = 1;\nquery(sql);\n', '.review-baseline.json': baselineFor('query(sql);') });
+  const added = ci(2);
+  assert.equal(added.status, 1, added.stderr);
+  assert.equal(added.report.suppressedCount, 0);
+
+  const { ci: onBase } = suppressionRepo(t,
+    { 'app.js': 'query(sql);\n', '.review-baseline.json': baselineFor('query(sql);') },
+    { 'app.js': 'const a = 1;\nquery(sql);\n' });
+  const run = onBase(2);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.report.suppressedCount, 1);
+  assert.equal(run.report.findings[0].suppressed.by, 'baseline');
+});
+
+test('CI: a new finding near a baselined one is not merged into it and still fails the gate', { timeout: 20000 }, (t) => {
+  const { ci } = suppressionRepo(t,
+    { 'app.js': 'x;\nquery(sql);\n', '.review-baseline.json': baselineFor('query(sql);') },
+    { 'app.js': 'x;\nquery(sql);\ny;\nexec(req.query.cmd);\n' });
+  const run = ci([
+    { severity: 'critical', file: 'app.js', line: 2, category: 'security', message: 'old accepted SQL injection' },
+    { severity: 'critical', file: 'app.js', line: 4, category: 'security', message: 'NEW command injection' },
+  ]);
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.report.suppressedCount, 1);
+  const byLine = Object.fromEntries(run.report.findings.map((f) => [f.line, f]));
+  assert.equal(byLine[2].suppressed.by, 'baseline');
+  assert.equal(byLine[4].suppressed, undefined);
+  assert.equal(byLine[4].message, 'NEW command injection');
+});
+
+test('CI reads the flagged line from the head commit, not the working copy', { timeout: 20000 }, (t) => {
+  // The working copy shows the baselined line where the head commit has new code.
+  const { repo, ci } = suppressionRepo(t,
+    { 'app.js': 'x;\nquery(sql);\n', '.review-baseline.json': baselineFor('query(sql);') },
+    { 'app.js': 'x;\nexec(req.query.cmd);\n' });
+  writeFileSync(path.join(repo, 'app.js'), 'x;\nquery(sql);\n');
+  const run = ci(2, '--head', 'HEAD');
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.report.suppressedCount, 0);
+
+  // A marker in the head commit is pending even when the working copy lacks it.
+  const { repo: repo2, ci: ci2 } = suppressionRepo(t,
+    { 'app.js': 'x;\nquery(sql);\n' },
+    { 'app.js': '// review-ignore -- why\nquery(sql);\n' });
+  writeFileSync(path.join(repo2, 'app.js'), 'x;\nquery(sql);\n');
+  const pending = ci2(2, '--head', 'HEAD');
+  assert.equal(pending.status, 1, pending.stderr);
+  assert.deepEqual(pending.report.pendingSuppressions, [{ file: 'app.js', category: 'security', code: 'query(sql);', reason: 'why' }]);
+});
+
+test('CI: a malformed baseline on the base fails with exit code 2', { timeout: 20000 }, (t) => {
+  const { ci } = suppressionRepo(t,
+    { 'app.js': 'query(sql);\n', '.review-baseline.json': JSON.stringify({ version: 2, entries: [] }) },
+    { 'app.js': 'const a = 1;\nquery(sql);\n' });
+  const run = ci(2);
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /\[OpenCodeReviewer\] \.review-baseline\.json: "version" must be 1/);
+  assert.equal(run.report, null);
+});
+
+test('CI: a malformed baseline on the base fails before any model call', { timeout: 20000 }, (t) => {
+  const { root, repo, env } = suppressionRepo(t,
+    { 'app.js': 'query(sql);\n', '.review-baseline.json': '{not json' },
+    { 'app.js': 'const a = 1;\nquery(sql);\n' });
+  const tracePath = path.join(root, 'trace');
+  const run = spawnSync(process.execPath, ['src/cli.js', 'ci', repo, '--base', 'HEAD^'], {
+    env: { ...env, REPORT_DIR: root, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2), MOCK_TRACE: tracePath },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /\.review-baseline\.json: not valid JSON/);
+  assert.equal(modelCalls(tracePath), 0);
+});
+
+test('CI --diff turns suppressions off and says so', { timeout: 20000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  writeFileSync(path.join(repo, 'app.js'), '// review-ignore\nquery(sql);\n');
+  const patch = path.join(root, 'change.patch');
+  writeFileSync(patch, [
+    'diff --git a/app.js b/app.js',
+    '--- a/app.js',
+    '+++ b/app.js',
+    '@@ -1 +1,2 @@',
+    '+// review-ignore',
+    ' query(sql);',
+    '',
+  ].join('\n'));
+  const run = spawnSync(process.execPath, ['src/cli.js', 'ci', repo, '--diff', patch], {
+    env: { ...env, REPORT_DIR: repo, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2) },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 1, run.stderr);
+  const report = JSON.parse(readFileSync(path.join(repo, 'review-report.json'), 'utf8'));
+  assert.equal(report.suppressionsOff, true);
+  assert.equal(report.suppressedCount, 0);
+  assert.match(readFileSync(path.join(repo, 'review-report.md'), 'utf8'), /Suppressions:\*\* off/);
+  assert.match(run.stderr, /suppressions are off/i);
 });
 
 test('baseReader reads files at a commit and skips links and paths outside the repository', (t) => {
@@ -742,6 +953,45 @@ test('a retried batch goes through the finding policy and cannot flip the gate',
   assert.equal(done.report.totalFindings, 2);
   assert.equal(done.gateFailed, false);
   assert.equal(done.report.leadCount, 2);
+});
+
+test('dashboard runs apply suppressions and fail on a malformed baseline', { timeout: 20000 }, async (t) => {
+  const tracePath = path.join(os.tmpdir(), `ocr-trace-sup-${process.pid}-${Date.now()}`);
+  t.after(() => rmSync(tracePath, { force: true }));
+  const c = await dashboardClient(t, { MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2), MOCK_TRACE: tracePath });
+  writeFileSync(path.join(c.repo, 'app.js'), '// review-ignore -- fixture\nquery(sql);\n');
+  const { data: started } = await c.call('POST', '/api/review', { repoRoot: c.repo });
+  const done = await c.waitFor(started.id, ['completed']);
+  assert.equal(done.report.suppressedCount, 1);
+  assert.equal(done.gateFailed, false);
+
+  writeFileSync(path.join(c.repo, '.review-baseline.json'), '{not json');
+  const calls = modelCalls(c.env.MOCK_TRACE);
+  const { data: bad } = await c.call('POST', '/api/review', { repoRoot: c.repo });
+  const failed = await c.waitFor(bad.id, ['error']);
+  assert.match(failed.error, /\.review-baseline\.json: not valid JSON/);
+  assert.equal(modelCalls(c.env.MOCK_TRACE), calls);
+});
+
+test('a retry re-applies suppressions to the earlier findings', { timeout: 20000 }, async (t) => {
+  const fails = path.join(os.tmpdir(), `ocr-fails-sup-${process.pid}-${Date.now()}`);
+  t.after(() => rmSync(fails, { force: true }));
+  const c = await dashboardClient(t, { MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2), MOCK_FAILS: '2', MOCK_FAIL_MARKER: fails });
+  writeFileSync(path.join(c.repo, 'app.js'), '// review-ignore -- fixture\nquery(sql);\n');
+  assert.equal((await c.call('PUT', '/api/settings', { settings: { batch: { maxFiles: 1 }, concurrency: 1 } })).status, 200);
+  const { data: started } = await c.call('POST', '/api/review', { repoRoot: c.repo });
+  const first = await c.waitFor(started.id, ['completed']);
+  assert.equal(first.report.errors.length, 1);
+  assert.equal(first.report.suppressedCount, 1);
+
+  // The marker is removed before the retry, so the earlier finding blocks again.
+  writeFileSync(path.join(c.repo, 'app.js'), '// a note here\nquery(sql);\n');
+  assert.equal((await c.call('POST', `/api/review/${started.id}/retry`)).status, 202);
+  const done = await c.waitFor(started.id, ['completed']);
+  assert.equal(done.report.errors.length, 0);
+  assert.equal(done.report.suppressedCount, 0);
+  assert.ok(done.report.findings.every((f) => !f.suppressed));
+  assert.equal(done.gateFailed, true);
 });
 
 test('scan keeps findings on a split file blocking instead of checking one chunk', { timeout: 30000 }, (t) => {
@@ -2255,6 +2505,22 @@ test('run page separates leads from blocking findings', () => {
   assert.deepEqual(strict.blocking, [d]);
 });
 
+test('run page shows suppressed findings without lead styling', () => {
+  const js = readFileSync('src/public/run.js', 'utf8');
+  const m = js.match(/function renderFileGroups[\s\S]*?\n}\n/);
+  assert.ok(m, 'run.js defines renderFileGroups');
+  const render = new Function('escapeHtml', 'severityChips', 'countBySeverity', `${m[0]}; return renderFileGroups;`)(
+    (v) => String(v).replace(/</g, '&lt;'), () => '', () => ({}));
+  const f = { file: 'a.js', line: 2, severity: 'major', category: 'security', message: '<m>', checkedReason: 'not proven',
+    suppressed: { by: 'inline', reason: '<why>' } };
+  const html = render([f], 'suppressed');
+  assert.doesNotMatch(html, /class="finding major lead"/);
+  assert.doesNotMatch(html, /why a lead/);
+  assert.match(html, /suppressed ›<\/span> inline — &lt;why>/);
+  assert.match(render([{ ...f, suppressed: undefined }], 'lead'), /class="finding major lead"[\s\S]*why a lead/);
+  assert.match(js, /renderFileGroups\(list, 'suppressed'\)/);
+});
+
 const B = (o) => ({ file: 'a.js', line: 5, severity: 'major', category: 'security', message: 'm', ...o });
 const cfg = (o) => ({ severityGate: 'major', securityOnly: true, proofGate: false, ...o });
 
@@ -2355,4 +2621,288 @@ test('eval matcher credits via blocksGate (not_reproduced is not a hit, lead is)
   const f = (status) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status });
   assert.deepEqual(matchReport([f('lead')], gt).caughtVulnIds, ['B1']);
   assert.deepEqual(matchReport([f('not_reproduced')], gt).caughtVulnIds, []);
+});
+
+test('parseIgnores reads trailing and line-above markers with category and reason', () => {
+  const src = [
+    '// review-ignore: security -- validated upstream',
+    'query(sql);',
+    'run(cmd); # review-ignore -- fixture',
+    '/* review-ignore */',
+    '',
+    'eval(x);',
+  ].join('\n');
+  assert.deepEqual(parseIgnores(src), [
+    { code: 'query(sql);', category: 'security', reason: 'validated upstream' },
+    { code: 'run(cmd); # review-ignore -- fixture', category: null, reason: 'fixture' },
+    { code: '', category: null, reason: '' }, // applies to the blank line only
+  ]);
+});
+
+test('parseIgnores treats a leading -- as a comment opener', () => {
+  assert.deepEqual(parseIgnores('-- review-ignore: security -- reason\nSELECT 1;'), [
+    { code: 'SELECT 1;', category: 'security', reason: 'reason' },
+  ]);
+});
+
+test('normalizeCode collapses CRLF and whitespace and masks secrets', () => {
+  assert.equal(normalizeCode("  const  k = 'AKIAIOSFODNN7EXAMPLE';\r"), "const k = '[REDACTED aws-access-key]';");
+});
+
+test('parseBaseline rejects malformed files with a ConfigError naming the file', () => {
+  assert.deepEqual(parseBaseline(null, '.review-baseline.json'), []);
+  for (const bad of ['{', '{"version":2,"entries":[]}', '{"version":1}', '{"version":1,"entries":[{"file":"a.js"}]}']) {
+    assert.throws(() => parseBaseline(bad, '.review-baseline.json'), (e) => e instanceof ConfigError && /\.review-baseline\.json/.test(e.message));
+  }
+});
+
+function suppressRepo(t, files) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'oc-suppress-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const [rel, content] of Object.entries(files)) writeFileSync(path.join(root, rel), content);
+  return root;
+}
+const sf = (over) => ({ file: 'a.js', line: 3, category: 'security', severity: 'critical', ...over });
+
+test('applySuppressions matches baseline entries after the line moves and lists stale ones', (t) => {
+  const baseline = JSON.stringify({ version: 1, entries: [
+    { file: 'a.js', category: 'security', code: 'query(sql);', reason: 'fixture' },
+    { file: 'a.js', category: 'security', code: 'gone();', reason: '' },
+  ] });
+  const root = suppressRepo(t, { 'a.js': 'x;\ny;\nquery(sql);\n', '.review-baseline.json': baseline });
+  const input = [sf()];
+  const { findings, suppression } = applySuppressions(input, { repoRoot: root, trusted: null, mode: 'local' });
+  assert.deepEqual(findings[0].suppressed, { by: 'baseline', reason: 'fixture' });
+  assert.equal(input[0].suppressed, undefined);
+  assert.equal(suppression.suppressedCount, 1);
+  assert.deepEqual(suppression.staleBaseline, [{ file: 'a.js', category: 'security', code: 'gone();', reason: '' }]);
+});
+
+test('applySuppressions: a category-qualified marker leaves other categories alone', (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\n// review-ignore: security -- ok\nquery(sql);\n' });
+  const { findings } = applySuppressions([sf(), sf({ category: 'bug' })], { repoRoot: root, trusted: null, mode: 'local' });
+  assert.deepEqual(findings[0].suppressed, { by: 'inline', reason: 'ok' });
+  assert.equal(findings[1].suppressed, undefined);
+});
+
+test('applySuppressions: in ci, a head-only marker is pending and a base marker applies after code moved', (t) => {
+  const head = suppressRepo(t, { 'a.js': 'x;\ny;\n// review-ignore -- why\nquery(sql);\nother();\n', 'b.js': '// review-ignore -- moved\nz();\n' });
+  const base = { 'a.js': 'query(sql);\n', 'b.js': 'q();\n// review-ignore\nz();\n' };
+  const trusted = { read: (rel) => base[rel] ?? null };
+  const { findings, suppression } = applySuppressions(
+    [sf({ line: 4 }), sf({ file: 'b.js', line: 2 })], { repoRoot: head, trusted, mode: 'ci' });
+  // a.js has no marker in the base: pending. b.js has one in the base: suppressed.
+  assert.equal(findings[0].suppressed, undefined);
+  assert.deepEqual(findings[1].suppressed, { by: 'inline', reason: '' });
+  assert.deepEqual(suppression.pendingSuppressions, [{ file: 'a.js', category: 'security', code: 'query(sql);', reason: 'why' }]);
+});
+
+test('applySuppressions: an empty code never matches, and a marker category ignores case', (t) => {
+  const baseline = JSON.stringify({ version: 1, entries: [{ file: 'a.js', category: 'bug', code: '', reason: '' }] });
+  const root = suppressRepo(t, {
+    'a.js': 'x;\n// review-ignore\n\n// review-ignore: Security -- ok\nquery(sql);\n// review-ignore\n',
+    '.review-baseline.json': baseline,
+  });
+  const { findings, suppression } = applySuppressions(
+    [sf({ line: 3 }), sf({ line: 3, category: 'bug' }), sf({ line: 5 })], { repoRoot: root, trusted: null, mode: 'local' });
+  // The markers on lines 2 and 6 point at a blank line and past the end; the baseline entry has no code.
+  assert.equal(findings[0].suppressed, undefined);
+  assert.equal(findings[1].suppressed, undefined);
+  assert.deepEqual(findings[2].suppressed, { by: 'inline', reason: 'ok' });
+  assert.equal(suppression.suppressedCount, 1);
+});
+
+test('writeBaseline skips findings already suppressed inline and blank lines', (t) => {
+  const root = suppressRepo(t, { 'a.js': '// review-ignore\nquery(sql);\n\nrun(cmd);\n' });
+  writeBaseline(root, [
+    sf({ line: 2, suppressed: { by: 'inline', reason: '' } }),
+    sf({ line: 3 }),
+    sf({ line: 4 }),
+  ], []);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, '.review-baseline.json'), 'utf8')).entries,
+    [{ file: 'a.js', category: 'security', code: 'run(cmd);', reason: '' }]);
+});
+
+test('applySuppressions: in ci without a base, suppressions are off', (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\n// review-ignore\nquery(sql);\n' });
+  const input = [sf()];
+  const { findings, suppression } = applySuppressions(input, { repoRoot: root, trusted: null, mode: 'ci' });
+  assert.equal(suppression.off, true);
+  assert.equal(findings, input);
+});
+
+test('applySuppressions never reads outside the repository and skips bad lines', (t) => {
+  const parent = mkdtempSync(path.join(os.tmpdir(), 'oc-suppress-out-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'repo');
+  mkdirSync(root);
+  writeFileSync(path.join(parent, 'outside.js'), '// review-ignore\nquery(sql);\n');
+  writeFileSync(path.join(root, 'a.js'), 'x;\ny;\nquery(sql);\n');
+  symlinkSync(path.join(parent, 'outside.js'), path.join(root, 'link.js'));
+  const bad = [
+    sf({ file: '../outside.js', line: 2 }), sf({ file: '/etc/hosts', line: 1 }), sf({ file: 'link.js', line: 2 }),
+    sf({ line: null }), sf({ line: 0 }), sf({ line: 999 }),
+  ];
+  const { findings, suppression } = applySuppressions(bad, { repoRoot: root, trusted: null, mode: 'local' });
+  assert.ok(findings.every((x) => x.suppressed === undefined));
+  assert.equal(suppression.suppressedCount, 0);
+  assert.equal(headLine(root, '../outside.js', 2), null);
+  assert.equal(headLine(root, 'a.js', 3), 'query(sql);');
+  assert.equal(headLine(root, 'a.js', 4), null);
+});
+
+test('parseIgnores: a trailing marker on a line starting with --, # or /* targets its own line', () => {
+  for (const line of ['--i; // review-ignore', '#include <a.h> // review-ignore', '/* a */ run(); // review-ignore']) {
+    assert.deepEqual(parseIgnores(`${line}\nnext();`), [{ code: normalizeCode(line), category: null, reason: '' }], line);
+  }
+});
+
+test('applySuppressions: a CRLF base marker applies to an LF head after the code moved', (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\ny;\nquery(sql);\n' });
+  const base = { 'a.js': '// review-ignore -- crlf\r\nquery(sql);\r\n' };
+  const { findings } = applySuppressions([sf()], { repoRoot: root, trusted: { read: (rel) => base[rel] ?? null }, mode: 'ci' });
+  assert.deepEqual(findings[0].suppressed, { by: 'inline', reason: 'crlf' });
+});
+
+test('applySuppressions: a pending suppression never carries the raw secret', (t) => {
+  const root = suppressRepo(t, { 'a.js': "// review-ignore -- fixture\nconst k = 'AKIAIOSFODNN7EXAMPLE';\n" });
+  const { suppression } = applySuppressions([sf({ line: 2 })], { repoRoot: root, trusted: { read: () => null }, mode: 'ci' });
+  assert.equal(suppression.pendingSuppressions.length, 1);
+  assert.equal(suppression.pendingSuppressions[0].code, "const k = '[REDACTED aws-access-key]';");
+  assert.ok(!JSON.stringify(suppression).includes('AKIAIOSFODNN7EXAMPLE'));
+});
+
+test('refineFindings suppresses raw findings before merging, so only the suppressed one stops counting', async (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\nquery(sql); // review-ignore -- accepted\ny;\nexec(req.query.cmd);\n' });
+  const raw = [
+    sf({ line: 2, severity: 'critical', message: 'old' }),
+    sf({ line: 4, severity: 'major', message: 'new' }),
+    sf({ line: 3, severity: 'minor', category: 'style', message: 'style' }),
+  ];
+  const suppress = (list) => applySuppressions(list, { repoRoot: root, trusted: null, mode: 'local' });
+  const { findings, suppression } = await refineFindings([{ label: 'x', findings: raw }], { files: {}, config: { checkFindings: false }, suppress });
+  assert.equal(findings.length, 3);
+  assert.equal(suppression.suppressedCount, 1);
+  const config = { severityGate: 'major', securityOnly: true, proofGate: false };
+  const report = buildReport({ mode: 'test', meta: {}, results: [], findings, suppression, config });
+  assert.equal(report.suppressedCount, 1);
+  assert.equal(report.totalFindings, 2);
+  assert.equal(report.maxSeverity, 'major');
+  assert.equal(report.leadCount, 1);
+  assert.equal(report.gateFailed, true);
+  assert.equal(buildReport({ mode: 'test', meta: {}, results: [], findings, suppression, config: { ...config, severityGate: 'critical' } }).gateFailed, false);
+});
+
+test('a suppressed finding does not fail the gate and is listed with its reason', () => {
+  const config = { model: 'm', severityGate: 'major' };
+  const f = { file: 'a.js', line: 1, severity: 'critical', category: 'security', message: 'sqli', status: 'confirmed' };
+  assert.equal(blocksGate({ ...f, suppressed: { by: 'inline', reason: 'fixture' } }, config), false);
+  const report = buildReport({ mode: 'ci', meta: {}, results: [], config,
+    findings: [{ ...f, suppressed: { by: 'inline', reason: 'fixture' } }],
+    suppression: { off: false, suppressedCount: 1, staleBaseline: [], pendingSuppressions: [] } });
+  assert.equal(report.gateFailed, false);
+  assert.equal(report.totalFindings, 0);
+  assert.equal(report.counts.critical, 0);
+  assert.equal(report.suppressedCount, 1);
+  assert.equal(report.findings.length, 1);
+  const md = renderMarkdown(report);
+  assert.match(md, /## Suppressed \(1\)/);
+  assert.match(md, /\*\*Suppressed:\*\* inline — fixture/);
+  assert.match(md, /Plus 1 suppressed\./);
+  assert.doesNotMatch(md, /## Findings/);
+  assert.doesNotMatch(md, /## Leads/);
+});
+
+test('the report prints pending suppressions as a baseline entry to paste, and stale entries', () => {
+  const config = { model: 'm', severityGate: 'major' };
+  const report = buildReport({ mode: 'ci', meta: {}, results: [], config, findings: [],
+    suppression: { off: true, suppressedCount: 0,
+      pendingSuppressions: [{ file: 'a.js', category: 'security', code: 'query(sql);', reason: 'fixture' }],
+      staleBaseline: [{ file: 'b.js', category: 'bug', code: 'gone();', reason: '' }] } });
+  assert.equal(report.suppressionsOff, true);
+  const md = renderMarkdown(report);
+  assert.match(md, /## Suppressions not yet on the base branch \(1\)/);
+  assert.match(md, /```json[\s\S]*"code": "query\(sql\);"[\s\S]*```/);
+  assert.match(md, /## Stale baseline entries \(1\)/);
+  assert.match(md, /`b\.js` · bug · `gone\(\);`/);
+  assert.match(md, /\*\*Suppressions:\*\* off \(no base to read them from\)\./);
+});
+
+test('--write-baseline writes a sorted, stable baseline that the next scan honours', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  writeFileSync(path.join(repo, 'b.js'), 'query(b);\n');
+  writeFileSync(path.join(repo, 'a.js'), 'query(a);\n');
+  const findings = JSON.stringify([
+    { severity: 'critical', file: 'b.js', line: 1, category: 'security', message: 'SQL injection' },
+    { severity: 'critical', file: 'a.js', line: 1, category: 'security', message: 'SQL injection' },
+  ]);
+  const scan = (...args) => spawnSync(process.execPath, ['src/cli.js', 'scan', repo, ...args], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: findings },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  const file = path.join(repo, '.review-baseline.json');
+
+  assert.equal(scan().status, 1);
+  const first = scan('--write-baseline');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /\[OpenCodeReviewer\] baseline written: .*\.review-baseline\.json \(\+2, -0, 2 total\)/);
+  const text = readFileSync(file, 'utf8');
+  assert.deepEqual(JSON.parse(text), {
+    version: 1,
+    entries: [
+      { file: 'a.js', category: 'security', code: 'query(a);', reason: '' },
+      { file: 'b.js', category: 'security', code: 'query(b);', reason: '' },
+    ],
+  });
+  assert.ok(text.endsWith('\n'));
+  assert.equal(scan('--write-baseline').status, 0);
+  assert.equal(readFileSync(file, 'utf8'), text);
+
+  const next = scan();
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8')).suppressedCount, 2);
+});
+
+test('--write-baseline keeps reasons, drops stale entries and never writes a secret', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  writeFileSync(path.join(repo, 'a.js'), 'query(a);\n');
+  writeFileSync(path.join(repo, 'k.js'), "const k = 'AKIAIOSFODNN7EXAMPLE';\n");
+  const file = path.join(repo, '.review-baseline.json');
+  writeFileSync(file, JSON.stringify({
+    version: 1,
+    entries: [
+      { file: 'a.js', category: 'security', code: 'query(a);', reason: 'accepted' },
+      { file: 'gone.js', category: 'security', code: 'old();', reason: 'stale' },
+    ],
+  }));
+  const findings = JSON.stringify([
+    { severity: 'critical', file: 'a.js', line: 1, category: 'security', message: 'SQL injection' },
+    { severity: 'critical', file: 'k.js', line: 1, category: 'security', message: 'Hardcoded key' },
+  ]);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo, '--write-baseline'], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: findings },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /\(\+1, -1, 2 total\)/);
+  const text = readFileSync(file, 'utf8');
+  assert.ok(!text.includes('AKIAIOSFODNN7EXAMPLE'));
+  const entries = JSON.parse(text).entries;
+  assert.deepEqual(entries.map((e) => [e.file, e.reason]), [['a.js', 'accepted'], ['k.js', '']]);
+  assert.match(entries[1].code, /\[REDACTED aws-access-key\]/);
+});
+
+test('--write-baseline with --dry-run is rejected', (t) => {
+  const { repo, env } = fixture(t);
+  for (const cmd of ['scan', 'ci']) {
+    const run = spawnSync(process.execPath, ['src/cli.js', cmd, repo, '--write-baseline', '--dry-run'], { env, encoding: 'utf8' });
+    assert.equal(run.status, 2, `${cmd}: ${run.stderr}`);
+    assert.match(run.stderr, /--write-baseline/);
+  }
 });
