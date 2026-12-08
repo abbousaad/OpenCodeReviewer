@@ -141,3 +141,33 @@ export function applySuppressions(findings, { repoRoot, trusted, mode }) {
 
   return { findings: out, suppression: { off: false, suppressedCount, staleBaseline, pendingSuppressions } };
 }
+
+/**
+ * Add today's findings to the working-copy `.review-baseline.json` and drop
+ * stale entries. Existing entries keep their reason. The `code` written is
+ * always the masked, normalized line, so no secret reaches the file.
+ */
+export function writeBaseline(repoRoot, findings, staleBaseline) {
+  const file = path.join(repoRoot, BASELINE_FILE);
+  let existing = null;
+  try {
+    existing = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
+  const entries = new Map(parseBaseline(existing, BASELINE_FILE).map((e) => [entryKey(e.file, e.category, e.code), e]));
+  const before = entries.size;
+  let removed = 0;
+  for (const e of staleBaseline) if (entries.delete(entryKey(e.file, e.category, e.code))) removed++;
+  for (const f of findings) {
+    const raw = headLine(repoRoot, f.file, f.line);
+    if (raw === null) continue;
+    const code = normalizeCode(raw);
+    const key = entryKey(f.file, f.category, code);
+    if (!entries.has(key)) entries.set(key, { file: f.file, category: f.category, code, reason: '' });
+  }
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  const sorted = [...entries.values()].sort((a, b) => cmp(a.file, b.file) || cmp(a.category, b.category) || cmp(a.code, b.code));
+  fs.writeFileSync(file, JSON.stringify({ version: 1, entries: sorted }, null, 2) + '\n');
+  return { path: file, added: sorted.length - (before - removed), removed, total: sorted.length };
+}

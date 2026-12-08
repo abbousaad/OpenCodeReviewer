@@ -13,7 +13,7 @@ import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
 import { refineFindings } from './core/refine.js';
 import { buildReport, writeReportFiles, renderMarkdown, truncationWarning } from './core/report.js';
 import { planScan, resolveSubdir, reviewScan } from './core/scan.js';
-import { applySuppressions } from './core/suppress.js';
+import { applySuppressions, writeBaseline } from './core/suppress.js';
 
 function logConfig(config) {
   console.log(`[OpenCodeReviewer] config: ${config.sources.join(', ') || 'built-in defaults'}`);
@@ -140,7 +140,7 @@ async function ciMode(repoRoot, options, config, ctx, trusted) {
     contextWarning: context.warning,
     config,
   });
-  finishReport(report, repoRoot, config);
+  finishReport(report, repoRoot, config, options);
 }
 
 /** Review every file in the repository, or in one folder with --path. */
@@ -172,11 +172,11 @@ async function scanMode(repoRoot, options, config) {
     process.exitCode = 2;
     return;
   }
-  finishReport(report, repoRoot, config);
+  finishReport(report, repoRoot, config, options);
 }
 
 /** Write the report files and set the exit code: 0 pass, 1 gate failed, 3 incomplete. */
-function finishReport(report, repoRoot, config) {
+function finishReport(report, repoRoot, config, options) {
   const outDir = process.env.REPORT_DIR || repoRoot;
   logSuppression(report);
   const { jsonPath, mdPath } = writeReportFiles(report, outDir);
@@ -186,6 +186,17 @@ function finishReport(report, repoRoot, config) {
   if (report.errors.length) {
     console.error(`[OpenCodeReviewer] Review incomplete: ${report.errors.length} batch(es) failed.`);
     process.exitCode = 3;
+    return;
+  }
+  if (options['write-baseline']) {
+    try {
+      const { path: file, added, removed, total } = writeBaseline(repoRoot, report.findings, report.staleBaseline ?? []);
+      console.log(`[OpenCodeReviewer] baseline written: ${file} (+${added}, -${removed}, ${total} total)`);
+    } catch (err) {
+      if (!(err instanceof ConfigError)) throw err;
+      console.error(`[OpenCodeReviewer] ${err.message}`);
+      process.exitCode = 2;
+    }
     return;
   }
   if (report.gateFailed) {
@@ -221,7 +232,7 @@ function printPlan(units) {
 
 async function main() {
   const common = `[--gate <${SEVERITY_ORDER.join('|')}>] [--model <provider/model>] [--config <file>]
-                           [--concurrency <1-${MAX_CONCURRENCY}>] [--dry-run]`;
+                           [--concurrency <1-${MAX_CONCURRENCY}>] [--dry-run | --write-baseline]`;
   const usage = `Usage: opencodereviewer ci [repoPath] [--base <ref> [--head <ref>] [--merge-base] | --diff <file>]
                            ${common}
        opencodereviewer scan [repoPath] [--path <folder>]
@@ -240,6 +251,7 @@ async function main() {
         config: { type: 'string' },
         concurrency: { type: 'string' },
         'dry-run': { type: 'boolean' },
+        'write-baseline': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
       },
       allowPositionals: true,
@@ -270,6 +282,9 @@ async function main() {
         throw new Error(`--concurrency must be an integer from 1 to ${MAX_CONCURRENCY}`);
       }
       options.concurrency = concurrency;
+    }
+    if (options['write-baseline'] && options['dry-run']) {
+      throw new Error('--write-baseline cannot be combined with --dry-run');
     }
     if (options.diff && (options.base || options.head || options['merge-base'])) {
       throw new Error('--diff cannot be combined with Git ref flags');

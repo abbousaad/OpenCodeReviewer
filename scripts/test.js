@@ -2691,3 +2691,82 @@ test('the report prints pending suppressions as a baseline entry to paste, and s
   assert.match(md, /`b\.js` · bug · `gone\(\);`/);
   assert.match(md, /\*\*Suppressions:\*\* off \(no base to read them from\)\./);
 });
+
+test('--write-baseline writes a sorted, stable baseline that the next scan honours', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  writeFileSync(path.join(repo, 'b.js'), 'query(b);\n');
+  writeFileSync(path.join(repo, 'a.js'), 'query(a);\n');
+  const findings = JSON.stringify([
+    { severity: 'critical', file: 'b.js', line: 1, category: 'security', message: 'SQL injection' },
+    { severity: 'critical', file: 'a.js', line: 1, category: 'security', message: 'SQL injection' },
+  ]);
+  const scan = (...args) => spawnSync(process.execPath, ['src/cli.js', 'scan', repo, ...args], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: findings },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  const file = path.join(repo, '.review-baseline.json');
+
+  assert.equal(scan().status, 1);
+  const first = scan('--write-baseline');
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /\[OpenCodeReviewer\] baseline written: .*\.review-baseline\.json \(\+2, -0, 2 total\)/);
+  const text = readFileSync(file, 'utf8');
+  assert.deepEqual(JSON.parse(text), {
+    version: 1,
+    entries: [
+      { file: 'a.js', category: 'security', code: 'query(a);', reason: '' },
+      { file: 'b.js', category: 'security', code: 'query(b);', reason: '' },
+    ],
+  });
+  assert.ok(text.endsWith('\n'));
+  assert.equal(scan('--write-baseline').status, 0);
+  assert.equal(readFileSync(file, 'utf8'), text);
+
+  const next = scan();
+  assert.equal(next.status, 0, next.stderr);
+  assert.equal(JSON.parse(readFileSync(path.join(reports, 'review-report.json'), 'utf8')).suppressedCount, 2);
+});
+
+test('--write-baseline keeps reasons, drops stale entries and never writes a secret', { timeout: 30000 }, (t) => {
+  const { root, repo, env } = fixture(t);
+  const reports = path.join(root, 'reports');
+  mkdirSync(reports);
+  writeFileSync(path.join(repo, 'a.js'), 'query(a);\n');
+  writeFileSync(path.join(repo, 'k.js'), "const k = 'AKIAIOSFODNN7EXAMPLE';\n");
+  const file = path.join(repo, '.review-baseline.json');
+  writeFileSync(file, JSON.stringify({
+    version: 1,
+    entries: [
+      { file: 'a.js', category: 'security', code: 'query(a);', reason: 'accepted' },
+      { file: 'gone.js', category: 'security', code: 'old();', reason: 'stale' },
+    ],
+  }));
+  const findings = JSON.stringify([
+    { severity: 'critical', file: 'a.js', line: 1, category: 'security', message: 'SQL injection' },
+    { severity: 'critical', file: 'k.js', line: 1, category: 'security', message: 'Hardcoded key' },
+  ]);
+  const run = spawnSync(process.execPath, ['src/cli.js', 'scan', repo, '--write-baseline'], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: findings },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /\(\+1, -1, 2 total\)/);
+  const text = readFileSync(file, 'utf8');
+  assert.ok(!text.includes('AKIAIOSFODNN7EXAMPLE'));
+  const entries = JSON.parse(text).entries;
+  assert.deepEqual(entries.map((e) => [e.file, e.reason]), [['a.js', 'accepted'], ['k.js', '']]);
+  assert.match(entries[1].code, /\[REDACTED aws-access-key\]/);
+});
+
+test('--write-baseline with --dry-run is rejected', (t) => {
+  const { repo, env } = fixture(t);
+  for (const cmd of ['scan', 'ci']) {
+    const run = spawnSync(process.execPath, ['src/cli.js', cmd, repo, '--write-baseline', '--dry-run'], { env, encoding: 'utf8' });
+    assert.equal(run.status, 2, `${cmd}: ${run.stderr}`);
+    assert.match(run.stderr, /--write-baseline/);
+  }
+});
