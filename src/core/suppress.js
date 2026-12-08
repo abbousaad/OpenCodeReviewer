@@ -9,7 +9,6 @@ const BASELINE_FILE = '.review-baseline.json';
 // `review-ignore` after a comment opener. A `--` before it opens an SQL/Lua
 // comment; only a `--` after it separates the reason.
 const MARKER = /(?:\/\/|#|--|\/\*)[ \t]*review-ignore(?![\w-])(?::[ \t]*([\w:.-]+))?(?:[ \t]*--[ \t]*(.*?))?[ \t]*(?:\*\/.*)?$/;
-const COMMENT_ONLY = /^\s*(?:\/\/|#|--|\/\*)/;
 
 /** Collapse whitespace (including a trailing \r) and mask secrets, so a line compares the same on any checkout. */
 export function normalizeCode(line) {
@@ -22,12 +21,12 @@ export function normalizeCode(line) {
  * normalized, so a marker keeps working when the code moves.
  */
 export function parseIgnores(text) {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   const out = [];
   lines.forEach((line, i) => {
     const m = MARKER.exec(line);
     if (!m) return;
-    const target = COMMENT_ONLY.test(line) ? (lines[i + 1] ?? '') : line;
+    const target = line.slice(0, m.index).trim() === '' ? (lines[i + 1] ?? '') : line;
     out.push({ code: normalizeCode(target), category: m[1] ?? null, reason: (m[2] ?? '').trim() });
   });
   return out;
@@ -103,15 +102,12 @@ export function applySuppressions(findings, { repoRoot, trusted, mode }) {
     if (!cache.has(key)) cache.set(key, load());
     return cache.get(key);
   };
-  const ignoresOf = (rel) => cached(`r:${rel}`, () => {
-    const text = readRules(rel);
-    return text === null ? [] : parseIgnores(text);
-  });
-  const headIgnoresOf = (rel) => cached(`h:${rel}`, () => {
-    const text = readWorking(repoRoot, rel);
-    return text === null ? [] : parseIgnores(text);
-  });
   const headText = (rel) => cached(`t:${rel}`, () => readWorking(repoRoot, rel));
+  // Locally the rules are the working copy itself: reuse its single read.
+  const rulesText = (rel) => (ci ? cached(`r:${rel}`, () => readRules(rel)) : headText(rel));
+  const parsed = (key, text) => cached(key, () => (text === null ? [] : parseIgnores(text)));
+  const ignoresOf = (rel) => parsed(`pr:${rel}`, rulesText(rel));
+  const headIgnoresOf = (rel) => parsed(`ph:${rel}`, headText(rel));
   const covers = (marker, code, category) => marker.code === code && (marker.category === null || marker.category === category);
 
   let suppressedCount = 0;

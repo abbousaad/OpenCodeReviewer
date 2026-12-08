@@ -2459,3 +2459,24 @@ test('applySuppressions never reads outside the repository and skips bad lines',
   assert.equal(headLine(root, 'a.js', 3), 'query(sql);');
   assert.equal(headLine(root, 'a.js', 4), null);
 });
+
+test('parseIgnores: a trailing marker on a line starting with --, # or /* targets its own line', () => {
+  for (const line of ['--i; // review-ignore', '#include <a.h> // review-ignore', '/* a */ run(); // review-ignore']) {
+    assert.deepEqual(parseIgnores(`${line}\nnext();`), [{ code: normalizeCode(line), category: null, reason: '' }], line);
+  }
+});
+
+test('applySuppressions: a CRLF base marker applies to an LF head after the code moved', (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\ny;\nquery(sql);\n' });
+  const base = { 'a.js': '// review-ignore -- crlf\r\nquery(sql);\r\n' };
+  const { findings } = applySuppressions([sf()], { repoRoot: root, trusted: { read: (rel) => base[rel] ?? null }, mode: 'ci' });
+  assert.deepEqual(findings[0].suppressed, { by: 'inline', reason: 'crlf' });
+});
+
+test('applySuppressions: a pending suppression never carries the raw secret', (t) => {
+  const root = suppressRepo(t, { 'a.js': "// review-ignore -- fixture\nconst k = 'AKIAIOSFODNN7EXAMPLE';\n" });
+  const { suppression } = applySuppressions([sf({ line: 2 })], { repoRoot: root, trusted: { read: () => null }, mode: 'ci' });
+  assert.equal(suppression.pendingSuppressions.length, 1);
+  assert.equal(suppression.pendingSuppressions[0].code, "const k = '[REDACTED aws-access-key]';");
+  assert.ok(!JSON.stringify(suppression).includes('AKIAIOSFODNN7EXAMPLE'));
+});
