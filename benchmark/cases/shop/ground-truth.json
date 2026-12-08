@@ -75,7 +75,7 @@
       "cwe": "CWE-862",
       "owasp": "API1:2023",
       "difficulty": "intermediate",
-      "rule": "R3",
+      "rule": "R1, R3",
       "description": "The bulk-cancel route loads orders straight from the repository by ID and cancels them, skipping ordersService.cancel, which checks the organisation, the owner of the order and that members cannot cancel paid orders. Single cancel is still correct, so the bug only shows when the route is compared with its sibling.",
       "exploit": "As any signed-in user with a shop: POST /orgs/<own shop>/orders/bulk-cancel {\"orderIds\":[\"<any order ID>\"]}.",
       "locations": [
