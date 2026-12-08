@@ -114,14 +114,17 @@ function renderReport(report) {
 function renderFindings() {
   const report = run.report;
   const q = $('search').value.trim().toLowerCase();
-  const shown = report.findings.filter((f) => activeFilters.has(f.severity) && (!q ||
+  const matches = report.findings.filter((f) => activeFilters.has(f.severity) && (!q ||
     [f.file, f.category, f.message, f.suggestion].some((v) => String(v ?? '').toLowerCase().includes(q))));
-  $('findings-shown').textContent = shown.length === report.findings.length
+  const shown = matches.filter((f) => !f.suppressed);
+  const active = report.findings.filter((f) => !f.suppressed);
+  $('findings-shown').textContent = shown.length === active.length
     ? `${shown.length}`
-    : `${shown.length} of ${report.findings.length}`;
+    : `${shown.length} of ${active.length}`;
 
+  renderSuppressed(matches.filter((f) => f.suppressed), report);
   $('leads-panel').classList.add('hidden');
-  if (!report.findings.length) {
+  if (!active.length) {
     $('findings').innerHTML = `<p class="empty">${report.errors.length || run.status === 'cancelled'
       ? 'No findings in the batches that were reviewed.' : 'No issues found.'}</p>`;
     return;
@@ -137,24 +140,40 @@ function renderFindings() {
   $('leads').innerHTML = renderFileGroups(leads, true);
 }
 
+// Suppressed findings (inline review-ignore or baseline) never block the gate.
+// They follow the same severity/search filters; stale baseline entries are not
+// findings, so they are listed whenever the panel is visible.
+function renderSuppressed(list, report) {
+  const stale = report.staleBaseline || [];
+  $('suppressed-panel').classList.toggle('hidden', !list.length && !stale.length);
+  $('suppressed-count').textContent = `${list.length}`;
+  $('suppressed').innerHTML = renderFileGroups(list, true) + (stale.length ? `
+    <div class="stale">
+      <div class="faint small">Stale baseline entries (no longer match any finding)</div>
+      <ul class="plain">${stale.map((e) => `<li><span class="mono-strong">${escapeHtml(e.file)}</span>
+        <span class="cat">${escapeHtml(e.category)}</span> <span class="faint">${escapeHtml(e.code)}${e.reason ? ` — ${escapeHtml(e.reason)}` : ''}</span></li>`).join('')}</ul>
+    </div>` : '');
+}
+
 // Leads are findings that do not block the gate by status/category (not
 // reproduced, not testable, dismissed, non-security). Mirrors blocksGate in
 // src/core/findings.js, ignoring severity so below-gate findings stay listed.
 // MUST mirror blocksGate in src/core/findings.js (the canonical gate predicate):
-// this is browser code and cannot import it, so keep the status set, category
-// scoping and proofGate logic here in sync with it.
+// this is browser code and cannot import it, so keep the suppressed check, status
+// set, category scoping and proofGate logic here in sync with it.
 function splitByStatus(list, cfg = {}) {
   const STATES = ['lead', 'confirmed', 'not_reproduced', 'not_testable', 'dismissed'];
   const CATS = ['security', 'bug', 'logic', 'business-rule'];
   const blocks = (f) => {
+    if (f.suppressed) return false;
     const status = STATES.includes(f.status) ? f.status : 'lead';
     if (status === 'not_testable' || status === 'dismissed') return false;
     if (cfg.securityOnly !== false && !CATS.includes(f.category)) return false;
     return cfg.proofGate ? status === 'confirmed' : status !== 'not_reproduced';
   };
-  const blocking = [], leads = [];
-  for (const f of list) (blocks(f) ? blocking : leads).push(f);
-  return { blocking, leads };
+  const blocking = [], leads = [], suppressed = [];
+  for (const f of list) (f.suppressed ? suppressed : blocks(f) ? blocking : leads).push(f);
+  return { blocking, leads, suppressed };
 }
 
 function renderFileGroups(list, isLead = false) {
@@ -178,6 +197,7 @@ function renderFileGroups(list, isLead = false) {
           </div>
           <div class="msg">${escapeHtml(f.message)}</div>
           ${f.suggestion ? `<div class="sug"><span class="faint">fix ›</span> ${escapeHtml(f.suggestion)}</div>` : ''}
+          ${f.suppressed ? `<div class="sug"><span class="faint">suppressed ›</span> ${escapeHtml(f.suppressed.by)}${f.suppressed.reason ? ` — ${escapeHtml(f.suppressed.reason)}` : ''}</div>` : ''}
           ${isLead && f.checkedReason ? `<div class="sug"><span class="faint">why a lead ›</span> ${escapeHtml(f.checkedReason)}</div>` : ''}
         </div>`).join('')}
     </details>`).join('');
