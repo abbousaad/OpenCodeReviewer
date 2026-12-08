@@ -82,7 +82,7 @@ function logTrustedChanges(repoRoot, trusted, context) {
   }
 }
 
-async function ciMode(repoRoot, options, config, ctx, trusted) {
+async function ciMode(repoRoot, options, config, ctx, trusted, headFiles) {
   console.log(`[OpenCodeReviewer] CI review of ${repoRoot}`);
   logConfig(config);
   console.log(`[OpenCodeReviewer] scope: ${ctx.description} (${ctx.kind})`);
@@ -119,7 +119,8 @@ async function ciMode(repoRoot, options, config, ctx, trusted) {
   }
 
   // The diff path holds no full-file contents, so the checker leaves findings blocking.
-  const suppress = (list) => applySuppressions(list, { repoRoot, trusted, mode: 'ci' });
+  // The flagged lines are read from the head commit, so a working copy that differs cannot match a suppression.
+  const suppress = (list) => applySuppressions(list, { repoRoot, trusted, mode: 'ci', head: headFiles?.read });
   let refined;
   try {
     refined = await refineFindings(results, { files: {}, config, suppress });
@@ -313,8 +314,10 @@ async function main() {
   const ctx = cmd === 'ci' ? await ciContext(repoRoot, options) : null;
   let config;
   let trusted = null;
+  let headFiles = null;
   try {
     if (ctx?.base) trusted = baseReader(repoRoot, ctx.base);
+    if (trusted && ctx.head) headFiles = baseReader(repoRoot, ctx.head);
     config = loadConfig({
       repoRoot,
       configPath: options.config,
@@ -328,7 +331,7 @@ async function main() {
     return;
   }
   if (cmd === 'scan') await scanMode(repoRoot, options, config);
-  else await ciMode(repoRoot, options, config, ctx, trusted);
+  else await ciMode(repoRoot, options, config, ctx, trusted, headFiles);
 }
 
 main().catch((err) => {

@@ -107,9 +107,12 @@ survives edits elsewhere in the file.
 Trade-off: another finding of the same category on the same line is
 suppressed too.
 
-Local `scan` and dashboard runs read suppressions from the working copy. In
-`ci`, only suppressions on the base commit count (see
-[CI mode](ci.md#suppressions)).
+A suppression covers only the findings on its own line. Findings a few lines
+away are not merged into a suppressed one, so they still count.
+
+Local `scan` and dashboard runs read suppressions and the flagged lines from
+the working copy. In `ci`, only suppressions on the base commit count, and the
+flagged line is read from the head commit (see [CI mode](ci.md#suppressions)).
 
 ## Environment variables
 

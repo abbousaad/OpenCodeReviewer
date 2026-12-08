@@ -82,17 +82,17 @@ const entryKey = (file, category, code) => JSON.stringify([file, category, code]
  * Mark findings covered by the baseline or an inline marker with
  * `suppressed: { by, reason }`, without mutating the inputs. In CI the rules
  * come from the base commit (`trusted`); without one they are off. Locally
- * they come from the working copy.
+ * they come from the working copy. The flagged lines are read with `head`
+ * (rel -> text | null; the head commit in CI) or from the working copy.
  */
-export function applySuppressions(findings, { repoRoot, trusted, mode }) {
+export function applySuppressions(findings, { repoRoot, trusted, mode, head = null }) {
   const ci = mode === 'ci';
   const none = { off: false, suppressedCount: 0, staleBaseline: [], pendingSuppressions: [] };
   if (ci && !trusted) return { findings, suppression: { ...none, off: true } };
 
-  const readRules = (rel) => {
-    if (ci) return path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..') ? null : trusted.read(rel);
-    return readWorking(repoRoot, rel);
-  };
+  // A commit reader takes repository-relative paths only; `rel` is model-provided.
+  const fromCommit = (reader, rel) => (path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..') ? null : reader(rel));
+  const readRules = (rel) => (ci ? fromCommit(trusted.read, rel) : readWorking(repoRoot, rel));
 
   const baseline = parseBaseline(readRules(BASELINE_FILE), BASELINE_FILE);
   const byKey = new Map(baseline.map((e) => [entryKey(e.file, e.category, e.code), e]));
@@ -102,9 +102,16 @@ export function applySuppressions(findings, { repoRoot, trusted, mode }) {
     if (!cache.has(key)) cache.set(key, load());
     return cache.get(key);
   };
-  const headText = (rel) => cached(`t:${rel}`, () => readWorking(repoRoot, rel));
+  const readHead = (rel) => {
+    try {
+      return fromCommit(head, rel);
+    } catch {
+      return null; // too large to read, like an unreadable working-copy file
+    }
+  };
+  const headText = (rel) => cached(`t:${rel}`, () => (head ? readHead(rel) : readWorking(repoRoot, rel)));
   // Locally the rules are the working copy itself: reuse its single read.
-  const rulesText = (rel) => (ci ? cached(`r:${rel}`, () => readRules(rel)) : headText(rel));
+  const rulesText = (rel) => (ci || head ? cached(`r:${rel}`, () => readRules(rel)) : headText(rel));
   const parsed = (key, text) => cached(key, () => (text === null ? [] : parseIgnores(text)));
   const ignoresOf = (rel) => parsed(`pr:${rel}`, rulesText(rel));
   const headIgnoresOf = (rel) => parsed(`ph:${rel}`, headText(rel));

@@ -402,6 +402,26 @@ test('CI: a new finding near a baselined one is not merged into it and still fai
   assert.equal(byLine[4].message, 'NEW command injection');
 });
 
+test('CI reads the flagged line from the head commit, not the working copy', { timeout: 20000 }, (t) => {
+  // The working copy shows the baselined line where the head commit has new code.
+  const { repo, ci } = suppressionRepo(t,
+    { 'app.js': 'x;\nquery(sql);\n', '.review-baseline.json': baselineFor('query(sql);') },
+    { 'app.js': 'x;\nexec(req.query.cmd);\n' });
+  writeFileSync(path.join(repo, 'app.js'), 'x;\nquery(sql);\n');
+  const run = ci(2, '--head', 'HEAD');
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.report.suppressedCount, 0);
+
+  // A marker in the head commit is pending even when the working copy lacks it.
+  const { repo: repo2, ci: ci2 } = suppressionRepo(t,
+    { 'app.js': 'x;\nquery(sql);\n' },
+    { 'app.js': '// review-ignore -- why\nquery(sql);\n' });
+  writeFileSync(path.join(repo2, 'app.js'), 'x;\nquery(sql);\n');
+  const pending = ci2(2, '--head', 'HEAD');
+  assert.equal(pending.status, 1, pending.stderr);
+  assert.deepEqual(pending.report.pendingSuppressions, [{ file: 'app.js', category: 'security', code: 'query(sql);', reason: 'why' }]);
+});
+
 test('CI: a malformed baseline on the base fails with exit code 2', { timeout: 20000 }, (t) => {
   const { ci } = suppressionRepo(t,
     { 'app.js': 'query(sql);\n', '.review-baseline.json': JSON.stringify({ version: 2, entries: [] }) },
