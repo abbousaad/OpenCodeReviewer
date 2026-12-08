@@ -5,15 +5,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+// A re-scored copy is named after when it was re-scored and never replaces
+// latest.json, so it cannot overwrite the snapshot it came from.
 export function writeResults(outDir, results) {
   fs.mkdirSync(outDir, { recursive: true });
-  const stamp = (results.generatedAt || new Date().toISOString()).replace(/[:.]/g, '-');
+  const rescored = Boolean(results.rescoredAt);
+  const stamp = (results.rescoredAt || results.generatedAt || new Date().toISOString()).replace(/[:.]/g, '-');
   const latest = path.join(outDir, 'latest.json');
-  const history = path.join(outDir, `${stamp}.json`);
+  const history = path.join(outDir, rescored ? `${stamp}-rescored-${results.matcher}.json` : `${stamp}.json`);
   const json = `${JSON.stringify(results, null, 2)}\n`;
-  fs.writeFileSync(latest, json);
+  if (!rescored) fs.writeFileSync(latest, json);
   fs.writeFileSync(history, json);
-  return { latest, history };
+  return { latest: rescored ? null : latest, history };
 }
 
 const pct = (x) => `${(x * 100).toFixed(1)}%`;

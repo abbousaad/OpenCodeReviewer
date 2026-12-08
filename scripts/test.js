@@ -1921,6 +1921,8 @@ test('matchReport: loosely written rules and CWEs are parsed', () => {
   assert.deepEqual(caught(claim('o.js', 151, { rule: 'R3, R9' })), ['S20']);
   assert.deepEqual(caught(claim('p.js', 20, { cwe: 'CWE-89: SQL Injection' })), ['S11']);
   assert.deepEqual(caught(claim('p.js', 20, { cwe: 89 })), ['S11']);
+  assert.deepEqual(caught(claim('p.js', 20, { cwe: 'A03:2021 CWE-89' })), ['S11']);
+  assert.deepEqual(caught(claim('p.js', 20, { cwe: 'API8:2023 / cwe_89' })), ['S11']);
 });
 
 test('matchReport: a rejected finding on a decoy keeps both', () => {
@@ -2006,6 +2008,23 @@ test('rescore refuses a results file without saved findings', (t) => {
   assert.equal(run.status, 1);
   assert.ok(run.stderr.includes(old));
   assert.throws(() => statSync(path.join(root, 'out')), { code: 'ENOENT' });
+});
+
+test('rescore --out never overwrites the snapshot it re-scores or latest.json', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'rescore-out-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const caseDir = path.join(root, 'tiny');
+  mkdirSync(caseDir);
+  writeFileSync(path.join(caseDir, 'ground-truth.json'), JSON.stringify(CLAIM_GT));
+  const saved = savedResults();
+  const { history, latest } = writeResults(root, saved);
+  const before = [readFileSync(history, 'utf8'), readFileSync(latest, 'utf8')];
+  const run = spawnSync(process.execPath, ['scripts/eval/rescore.js', history, '--location-only', '--case-dir', caseDir, '--out', root], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual([readFileSync(history, 'utf8'), readFileSync(latest, 'utf8')], before);
+  const written = readdirSync(root).filter((f) => f.endsWith('.json') && f !== path.basename(history) && f !== 'latest.json');
+  assert.equal(written.length, 1);
+  assert.equal(JSON.parse(readFileSync(path.join(root, written[0]), 'utf8')).matcher, 'location');
 });
 
 test('formatTable shows the matcher and rejections', () => {

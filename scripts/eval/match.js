@@ -16,11 +16,12 @@ const qualifies = (f) => blocksGate(f, QUALIFY_GATE) && Number.isFinite(f.line);
 // Every R<n> id in a rule field ("R4, R5", "r9 (shipping)").
 const ruleIds = (value) => (typeof value === 'string' ? [...value.matchAll(/R(\d+)/gi)].map((m) => `R${Number(m[1])}`) : []);
 
-// The CWE number in "CWE-862", "862", "CWE-89: SQL Injection" or 89; null if none.
+// The CWE number in "CWE-862", "A01:2021 CWE-862", "862" or 89; null if none.
+// The number after "CWE" wins, so another id written first is not read as the CWE.
 function cweNumber(value) {
   if (Number.isInteger(value)) return value;
-  const m = typeof value === 'string' && value.match(/\d+/);
-  return m ? Number(m[0]) : null;
+  const m = typeof value === 'string' && (value.match(/CWE[-_ ]?(\d+)/i) || value.match(/^\s*(\d+)/));
+  return m ? Number(m[1]) : null;
 }
 
 /** Throw when a ground-truth class has no entry in the CWE-to-class table. */
