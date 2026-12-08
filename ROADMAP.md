@@ -233,7 +233,7 @@ sub-projects ②/③.
       sits behind a setting so the gate keeps working.
 - [ ] **P2-09** SARIF 2.1.0 export (#11).
 - [ ] **P2-10** SARIF 2.1.0 and CycloneDX import.
-- [ ] **P2-11** Finding fingerprints, inline suppression comments and a
+- [x] **P2-11** Finding fingerprints, inline suppression comments and a
       baseline file (#14). Suppressions never apply to secrets or critical
       findings without a person's approval.
 - [ ] **P2-12** YAML policy file: Block / Warn rules by severity, CVSS, CWE,
@@ -403,7 +403,7 @@ beyond one test app. Everything else on this roadmap can follow v1.0.
 - [x] **P4-02** Business rules, context and settings come from the target
       branch in CI, so a pull request cannot rewrite the rules it is judged by.
 - [x] **P4-03** Secrets are masked before any code reaches the model.
-- [ ] **P2-11** Inline suppressions and a baseline file, so a false alarm
+- [x] **P2-11** Inline suppressions and a baseline file, so a false alarm
       does not block a pipeline for good.
 
 **Trust the numbers**
@@ -426,7 +426,6 @@ coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 
 In v1.0 checklist order:
 
-1. **P2-11** Suppressions and baseline file (#14).
-2. **P10-06** OpenCode 1.x and 2.x in CI.
-3. **P1-08** Second benchmark case.
-4. **P10-07** Release v1.0.0.
+1. **P10-06** OpenCode 1.x and 2.x in CI.
+2. **P1-08** Second benchmark case.
+3. **P10-07** Release v1.0.0.

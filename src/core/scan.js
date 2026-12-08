@@ -6,6 +6,7 @@ import { resolveWithin } from './match.js';
 import { contextSecrets, reviewBatch, runUnits } from './reviewer.js';
 import { buildReport } from './report.js';
 import { batchContents, refineFindings } from './refine.js';
+import { applySuppressions, readBaseline } from './suppress.js';
 
 /**
  * Full-codebase review, shared by dashboard runs and the CLI `scan` command:
@@ -30,12 +31,16 @@ export function resolveSubdir(repoRoot, subdir) {
   return path.relative(fs.realpathSync(repoRoot), resolved).split(path.sep).join('/');
 }
 
-/** Batch the files to review and read the context files. Nothing is sent to the model. */
+/**
+ * Batch the files to review and read the context files. Nothing is sent to the
+ * model. A malformed baseline throws a ConfigError here, before any model call.
+ */
 export async function planScan(repoRoot, config, { subdir = '' } = {}) {
+  readBaseline({ repoRoot, trusted: null, mode: 'local' });
   const { files, batches, truncated } = await buildBatches(repoRoot, config, { subdir });
   const context = readContextFile(repoRoot, config);
   const description = `Full review of ${repoRoot}` + (subdir ? ` (${subdir}/ only)` : '');
-  return { files, batches, truncated, context, description };
+  return { repoRoot, files, batches, truncated, context, description };
 }
 
 /**
@@ -53,10 +58,12 @@ export async function reviewScan(plan, { config, signal, onProgress }) {
   const cancelled = Boolean(signal?.aborted);
   const finished = results.filter(Boolean);
   const contents = batchContents(batches);
-  const { findings, checks } = await refineFindings(finished, { files: contents, config, signal });
+  const suppress = (list) => applySuppressions(list, { repoRoot: plan.repoRoot, trusted: null, mode: 'local' });
+  const { findings, suppression, checks } = await refineFindings(finished, { files: contents, config, signal, suppress });
   return buildReport({
     mode: 'standalone',
     findings,
+    suppression,
     meta: {
       description,
       reviewedFiles: files,

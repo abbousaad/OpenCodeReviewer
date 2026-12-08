@@ -45,6 +45,84 @@ Every file is validated. An unknown key, a wrong type or invalid JSON stops the
 review with exit `2` and names the file and key. In CI, keep `--config` files
 outside the reviewed checkout, so a change under review cannot edit them.
 
+## Suppressing findings
+
+A false alarm can be silenced in two ways. Both keep the finding in the report
+under "Suppressed", with the reason, and leave it out of the gate.
+
+### Inline comment
+
+Add `review-ignore` in a comment on the line the finding points at, or on a
+comment-only line directly above it:
+
+```js
+db.query(sql); // review-ignore: security -- sql is built from a constant
+// review-ignore -- internal tool, input is trusted
+eval(expr);
+```
+
+- `: <category>` is optional. Without it, every category on that line is
+  suppressed. The categories are the ones findings carry: `bug`, `security`,
+  `performance`, `maintainability`, `style`, `logic` and `architecture`.
+  Case does not matter.
+- `-- <reason>` is optional. Give one, so the report shows why.
+- The comment can start with `//`, `#` or `--`, or sit inside `/* */`. HTML
+  comments (`<!-- -->`) are not recognised.
+- A marker above a blank line, or on the last line of a file, suppresses
+  nothing.
+
+### Baseline file
+
+`.review-baseline.json` at the repository root lists findings to ignore:
+
+```json
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "src/db.js",
+      "category": "security",
+      "code": "db.query(sql);",
+      "reason": "accepted risk"
+    }
+  ]
+}
+```
+
+`category` is one of the finding categories listed above. Entries are
+sorted, one per finding. An entry with an empty `code` matches nothing. To
+record today's findings, run:
+
+```sh
+opencodereviewer scan /repo --write-baseline
+```
+
+(`ci` accepts the flag too.) The file is written and the gate does not fail,
+so the exit code is `0` even when the gate would have failed. If the review
+is incomplete, the run exits `3` and writes nothing. A malformed baseline is a
+configuration error: any run exits `2` (a dashboard run fails) before the
+model is called. `--write-baseline` cannot be combined with
+`--dry-run`. Findings already suppressed by a `review-ignore` comment are not
+added. Entries whose file is gone, or whose code is no longer in the
+file, are stale: the report lists them, and `--write-baseline` drops them.
+
+### How a finding is matched
+
+A finding matches when the file, the category and the text of the flagged
+line are the same. Whitespace is collapsed and secrets are masked before the
+comparison. Line numbers and the model's wording do not matter, so an entry
+survives edits elsewhere in the file.
+
+Trade-off: another finding of the same category on the same line is
+suppressed too.
+
+A suppression covers only the findings on its own line. Findings a few lines
+away are not merged into a suppressed one, so they still count.
+
+Local `scan` and dashboard runs read suppressions and the flagged lines from
+the working copy. In `ci`, only suppressions on the base commit count, and the
+flagged line is read from the head commit (see [CI mode](ci.md#suppressions)).
+
 ## Environment variables
 
 | Variable | Meaning | Default |

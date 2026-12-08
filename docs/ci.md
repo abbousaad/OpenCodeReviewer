@@ -121,6 +121,34 @@ reviewing without rules. Fetch the full history (`fetch-depth: 0`) or the
 target branch. A `--diff` review and a repository's first commit have no
 base, so they read these files from the supplied directory.
 
+## Suppressions
+
+Suppressions (`review-ignore` comments and `.review-baseline.json`, see
+[Configuration](configuration.md#suppressing-findings)) follow the same rule
+as the settings above: with a Git base, only those on the base commit count,
+and the flagged line is read from the head commit. A suppression added in a
+pull request takes effect after it is merged. A `review-ignore` comment added
+in the pull request that would cover one of its findings is listed under
+"Suppressions not yet on the base branch", with the baseline entry to paste.
+Baseline entries added in the pull request are not listed there; they are
+simply not used until merged.
+
+For a false alarm in a pull request's own new code:
+
+1. Open a small pull request that adds the entry to `.review-baseline.json`.
+   The report of the blocked pull request prints the entry to paste.
+2. Merge it.
+3. Bring the original pull request up to date with the new base: rebase or
+   merge the target branch into it, or start its pipeline again with the
+   new base commit. A re-run that keeps the old `--base "$BASE_SHA"` still
+   reads the base without the entry, and fails again.
+
+Push and commit pipelines compare with the previous commit, so the first push
+after merging a suppression fails once. The next one passes.
+
+`ci --diff` and a repository's first commit have no base. Suppressions are
+off and the report says so.
+
 ## Pipeline examples
 
 Both examples use `opencodereviewer:latest`. Build the image and push it to a

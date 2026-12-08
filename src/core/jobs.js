@@ -10,6 +10,7 @@ import { sumUsage } from './opencodeClient.js';
 import { buildReport, priceUsage, truncationWarning } from './report.js';
 import { batchContents, refineFindings } from './refine.js';
 import { planScan, reviewScan } from './scan.js';
+import { applySuppressions, readBaseline } from './suppress.js';
 import { deleteRun, isRunId, loadAllRuns, loadRun, readUsage, recordUsage, saveRun } from './runs.js';
 
 /**
@@ -295,6 +296,7 @@ async function rerun(job) {
   const { signal } = job.controller;
   const previous = job.report;
   const { batches, total } = job.retry;
+  readBaseline({ repoRoot: job.repoRoot, trusted: null, mode: 'local' }); // a malformed one fails before any model call
   const context = readContextFile(job.repoRoot, job.config);
   const runnable = batches.map((b) => ({
     label: b.label,
@@ -303,15 +305,22 @@ async function rerun(job) {
   const results = (await runUnits(runnable, { concurrency: job.config.concurrency, signal, onProgress: progress(job) }))
     .filter(Boolean);
   const done = new Set(results.map((r) => r.label));
-  // Retried batches get the same policy and checking pass; earlier findings are already final.
-  const { findings: refined, checks } = await refineFindings(results, { files: batchContents(batches), config: job.config, signal });
+  // Retried batches get the same suppressions, policy and checking pass; earlier findings are already final.
+  const suppress = (list) => applySuppressions(list, { repoRoot: job.repoRoot, trusted: null, mode: 'local' });
+  const { findings: refined, checks } = await refineFindings(results, { files: batchContents(batches), config: job.config, signal, suppress });
+
+  // Suppressions are matched again on every earlier finding, so one removed since the run no longer applies.
+  const earlier = suppress(previous.findings.map(({ suppressed, ...finding }) => finding));
+  const findings = [...earlier.findings, ...refined];
+  const suppression = { ...earlier.suppression, suppressedCount: findings.filter((f) => f.suppressed).length };
 
   // The earlier findings and usage stay as one result; failed batches that
   // did not run again keep their error.
   job.report = buildReport({
     mode: previous.mode,
     meta: previous.meta,
-    findings: [...previous.findings, ...refined],
+    findings,
+    suppression,
     results: [
       { label: 'previous', findings: previous.findings, usage: previous.usage, secretsMasked: previous.secretsMasked },
       ...previous.summaries.map((s) => ({ label: s.label, summary: s.summary })),
