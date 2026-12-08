@@ -10,6 +10,7 @@ import { sumUsage } from './opencodeClient.js';
 import { buildReport, priceUsage, truncationWarning } from './report.js';
 import { batchContents, refineFindings } from './refine.js';
 import { planScan, reviewScan } from './scan.js';
+import { applySuppressions } from './suppress.js';
 import { deleteRun, isRunId, loadAllRuns, loadRun, readUsage, recordUsage, saveRun } from './runs.js';
 
 /**
@@ -306,12 +307,17 @@ async function rerun(job) {
   // Retried batches get the same policy and checking pass; earlier findings are already final.
   const { findings: refined, checks } = await refineFindings(results, { files: batchContents(batches), config: job.config, signal });
 
+  // Suppressions are matched again on every finding, so one removed since the run no longer applies.
+  const earlier = previous.findings.map(({ suppressed, ...finding }) => finding);
+  const { findings, suppression } = applySuppressions([...earlier, ...refined], { repoRoot: job.repoRoot, trusted: null, mode: 'local' });
+
   // The earlier findings and usage stay as one result; failed batches that
   // did not run again keep their error.
   job.report = buildReport({
     mode: previous.mode,
     meta: previous.meta,
-    findings: [...previous.findings, ...refined],
+    findings,
+    suppression,
     results: [
       { label: 'previous', findings: previous.findings, usage: previous.usage, secretsMasked: previous.secretsMasked },
       ...previous.summaries.map((s) => ({ label: s.label, summary: s.summary })),

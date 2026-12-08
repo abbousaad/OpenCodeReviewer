@@ -13,6 +13,7 @@ import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
 import { refineFindings } from './core/refine.js';
 import { buildReport, writeReportFiles, renderMarkdown, truncationWarning } from './core/report.js';
 import { planScan, resolveSubdir, reviewScan } from './core/scan.js';
+import { applySuppressions } from './core/suppress.js';
 
 function logConfig(config) {
   console.log(`[OpenCodeReviewer] config: ${config.sources.join(', ') || 'built-in defaults'}`);
@@ -34,6 +35,18 @@ function checkContext(context, config) {
   if (!config.contextFileRequired) return true;
   console.error('[OpenCodeReviewer] contextFileRequired=true — failing.');
   return false;
+}
+
+/** Say how many findings were suppressed, which suppressions wait for a merge, and when they are off. */
+function logSuppression(report) {
+  if (report.suppressionsOff) {
+    console.warn('[OpenCodeReviewer] ⚠️  suppressions are off: there is no base to read them from.');
+    return;
+  }
+  if (report.suppressedCount > 0) console.log(`[OpenCodeReviewer] ${report.suppressedCount} finding(s) suppressed`);
+  for (const p of report.pendingSuppressions) {
+    console.warn(`[OpenCodeReviewer] ⚠️  review-ignore on ${p.file} (${p.category}) is new in this change; it counts once merged.`);
+  }
 }
 
 function logProgress(p) {
@@ -106,10 +119,21 @@ async function ciMode(repoRoot, options, config, ctx, trusted) {
   }
 
   // The diff path holds no full-file contents, so the checker leaves findings blocking.
-  const { findings, checks } = await refineFindings(results, { files: {}, config });
+  const { findings: refined, checks } = await refineFindings(results, { files: {}, config });
+  let suppressed;
+  try {
+    suppressed = applySuppressions(refined, { repoRoot, trusted, mode: 'ci' });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
+  const { findings, suppression } = suppressed;
   const report = buildReport({
     mode: 'ci',
     findings,
+    suppression,
     meta: { description: ctx.description, kind: ctx.kind, changedFiles: files, truncatedFiles },
     results: [...results, ...checks],
     contextSecrets: results.length ? contextSecrets(context.text) : 0,
@@ -139,13 +163,22 @@ async function scanMode(repoRoot, options, config) {
     return;
   }
 
-  const report = await reviewScan(plan, { config, onProgress: logProgress });
+  let report;
+  try {
+    report = await reviewScan(plan, { config, onProgress: logProgress });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
   finishReport(report, repoRoot, config);
 }
 
 /** Write the report files and set the exit code: 0 pass, 1 gate failed, 3 incomplete. */
 function finishReport(report, repoRoot, config) {
   const outDir = process.env.REPORT_DIR || repoRoot;
+  logSuppression(report);
   const { jsonPath, mdPath } = writeReportFiles(report, outDir);
   console.log('\n' + renderMarkdown(report));
   console.log(`\n[OpenCodeReviewer] reports written: ${mdPath}, ${jsonPath}`);
