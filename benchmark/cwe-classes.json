@@ -1,0 +1,14 @@
+{
+  "access-control": ["CWE-266", "CWE-269", "CWE-284", "CWE-285", "CWE-566", "CWE-639", "CWE-862", "CWE-863", "CWE-915"],
+  "information-disclosure": ["CWE-200", "CWE-359", "CWE-524", "CWE-532", "CWE-538"],
+  "authentication": ["CWE-287", "CWE-288", "CWE-290", "CWE-294", "CWE-306", "CWE-307", "CWE-384", "CWE-613", "CWE-620", "CWE-640"],
+  "cryptography": ["CWE-208", "CWE-327", "CWE-328", "CWE-345", "CWE-347", "CWE-385", "CWE-916"],
+  "race-condition": ["CWE-362", "CWE-366", "CWE-367", "CWE-820", "CWE-821"],
+  "business-logic": ["CWE-20", "CWE-770", "CWE-799", "CWE-837", "CWE-840", "CWE-841", "CWE-1284"],
+  "injection": ["CWE-74", "CWE-77", "CWE-89", "CWE-90", "CWE-116", "CWE-564", "CWE-943"],
+  "path-traversal": ["CWE-22", "CWE-23", "CWE-35", "CWE-36", "CWE-73"],
+  "ssrf": ["CWE-918"],
+  "prototype-pollution": ["CWE-471", "CWE-1321"],
+  "rce": ["CWE-78", "CWE-94", "CWE-95", "CWE-502", "CWE-913"],
+  "chain": []
+}

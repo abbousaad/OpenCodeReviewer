@@ -36,9 +36,9 @@ function parseArgs(argv) {
  * Findings the checking pass marked not_reproduced, with the planted bug each
  * would have caught (`vuln`), to tell a correct demotion from a lost catch.
  */
-export function demotedFindings(findings, gt, { window, version, run }) {
+export function demotedFindings(findings, gt, { window, version, run, cweClasses, claims }) {
   return findings.filter((f) => f.status === 'not_reproduced').map((f) => {
-    const [vuln = null] = matchReport([{ ...f, status: 'lead' }], gt, { window, version }).caughtVulnIds;
+    const [vuln = null] = matchReport([{ ...f, status: 'lead' }], gt, { window, version, cweClasses, claims }).caughtVulnIds;
     return { run, version, file: f.file, line: f.line, severity: f.severity, message: f.message, reason: f.checkedReason ?? null, vuln };
   });
 }
