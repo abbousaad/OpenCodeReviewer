@@ -2480,3 +2480,38 @@ test('applySuppressions: a pending suppression never carries the raw secret', (t
   assert.equal(suppression.pendingSuppressions[0].code, "const k = '[REDACTED aws-access-key]';");
   assert.ok(!JSON.stringify(suppression).includes('AKIAIOSFODNN7EXAMPLE'));
 });
+
+test('a suppressed finding does not fail the gate and is listed with its reason', () => {
+  const config = { model: 'm', severityGate: 'major' };
+  const f = { file: 'a.js', line: 1, severity: 'critical', category: 'security', message: 'sqli', status: 'confirmed' };
+  assert.equal(blocksGate({ ...f, suppressed: { by: 'inline', reason: 'fixture' } }, config), false);
+  const report = buildReport({ mode: 'ci', meta: {}, results: [], config,
+    findings: [{ ...f, suppressed: { by: 'inline', reason: 'fixture' } }],
+    suppression: { off: false, suppressedCount: 1, staleBaseline: [], pendingSuppressions: [] } });
+  assert.equal(report.gateFailed, false);
+  assert.equal(report.totalFindings, 0);
+  assert.equal(report.counts.critical, 0);
+  assert.equal(report.suppressedCount, 1);
+  assert.equal(report.findings.length, 1);
+  const md = renderMarkdown(report);
+  assert.match(md, /## Suppressed \(1\)/);
+  assert.match(md, /\*\*Suppressed:\*\* inline — fixture/);
+  assert.match(md, /Plus 1 suppressed\./);
+  assert.doesNotMatch(md, /## Findings/);
+  assert.doesNotMatch(md, /## Leads/);
+});
+
+test('the report prints pending suppressions as a baseline entry to paste, and stale entries', () => {
+  const config = { model: 'm', severityGate: 'major' };
+  const report = buildReport({ mode: 'ci', meta: {}, results: [], config, findings: [],
+    suppression: { off: true, suppressedCount: 0,
+      pendingSuppressions: [{ file: 'a.js', category: 'security', code: 'query(sql);', reason: 'fixture' }],
+      staleBaseline: [{ file: 'b.js', category: 'bug', code: 'gone();', reason: '' }] } });
+  assert.equal(report.suppressionsOff, true);
+  const md = renderMarkdown(report);
+  assert.match(md, /## Suppressions not yet on the base branch \(1\)/);
+  assert.match(md, /```json[\s\S]*"code": "query\(sql\);"[\s\S]*```/);
+  assert.match(md, /## Stale baseline entries \(1\)/);
+  assert.match(md, /`b\.js` · bug · `gone\(\);`/);
+  assert.match(md, /\*\*Suppressions:\*\* off \(no base to read them from\)\./);
+});

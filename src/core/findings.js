@@ -66,6 +66,7 @@ const VERIFICATION_STATES = ['lead', 'confirmed', 'not_reproduced', 'not_testabl
 // Single source of truth for "does this finding fail the gate". Unknown or
 // legacy statuses (including 'blocking') count as 'lead'.
 export function blocksGate(finding, config) {
+  if (finding.suppressed) return false;
   const status = VERIFICATION_STATES.includes(finding.status) ? finding.status : 'lead';
   if (status === 'not_testable' || status === 'dismissed') return false;
   if (config.securityOnly && !BLOCKING_CATEGORIES.includes(finding.category)) return false;

@@ -16,7 +16,9 @@ export const isBlocking = (f, config) => blocksGate(f, { ...withGateDefaults(con
  * Aggregate review-unit results into a structured report + markdown.
  * @returns {object} report
  */
-export function buildReport({ mode, meta, results, contextWarning, contextSecrets = 0, config, findings: refined }) {
+export function buildReport({ mode, meta, results, contextWarning, contextSecrets = 0, config, findings: refined, suppression }) {
+  const { off, suppressedCount, staleBaseline, pendingSuppressions } = suppression
+    ?? { off: false, suppressedCount: 0, staleBaseline: [], pendingSuppressions: [] };
   const findings = [];
   const summaries = [];
   const errors = [];
@@ -29,13 +31,15 @@ export function buildReport({ mode, meta, results, contextWarning, contextSecret
 
   if (refined) findings.push(...refined);
 
+  // Suppressed findings stay in `findings` but do not count anywhere below.
+  const active = findings.filter((f) => !f.suppressed);
   const counts = { critical: 0, major: 0, minor: 0, info: 0 };
-  for (const f of findings) counts[f.severity] = (counts[f.severity] || 0) + 1;
+  for (const f of active) counts[f.severity] = (counts[f.severity] || 0) + 1;
 
-  const maxSeverity = highestSeverity(findings);
+  const maxSeverity = highestSeverity(active);
   const gateConfig = withGateDefaults(config);
-  const gateFailed = findings.some((f) => blocksGate(f, gateConfig));
-  const leadCount = findings.filter((f) => !isBlocking(f, config)).length;
+  const gateFailed = active.some((f) => blocksGate(f, gateConfig));
+  const leadCount = active.filter((f) => !isBlocking(f, config)).length;
 
   return {
     mode,
@@ -51,7 +55,11 @@ export function buildReport({ mode, meta, results, contextWarning, contextSecret
     gateFailed,
     leadCount,
     status: errors.length ? 'incomplete' : 'complete',
-    totalFindings: findings.length,
+    totalFindings: active.length,
+    suppressedCount,
+    staleBaseline,
+    pendingSuppressions,
+    suppressionsOff: off,
     usage: priceUsage(sumUsage(results.map(result => result.usage)), config),
     // Secret values replaced before review calls: in each reviewed batch, plus the context once.
     secretsMasked: results.reduce((sum, result) => sum + (result.secretsMasked ?? 0), contextSecrets),
@@ -115,6 +123,7 @@ export function renderMarkdown(report) {
   lines.push(`- **Estimated review cost (USD):** ${cost}`);
   if (report.usage?.priced === 'settings') lines.push('- The cost uses the price set for this model in the settings.');
   if (partial) lines.push('- Some usage or pricing data was unavailable.');
+  if (report.suppressionsOff) lines.push('- **Suppressions:** off (no base to read them from).');
   if (report.secretsMasked) lines.push(`- **Secrets masked:** ${report.secretsMasked} value(s) were replaced before reaching the model.`);
   lines.push('');
 
@@ -133,8 +142,10 @@ export function renderMarkdown(report) {
     lines.push(`**Review incomplete.** Failed batches: ${report.errors.length}.`);
   }
   const split = { securityOnly: report.securityOnly, proofGate: report.proofGate };
-  const blocking = report.findings.filter((f) => isBlocking(f, split));
-  const leads = report.findings.filter((f) => !isBlocking(f, split));
+  const suppressed = report.findings.filter((f) => f.suppressed);
+  const active = report.findings.filter((f) => !f.suppressed);
+  const blocking = active.filter((f) => isBlocking(f, split));
+  const leads = active.filter((f) => !isBlocking(f, split));
   const bc = { critical: 0, major: 0, minor: 0, info: 0 };
   for (const f of blocking) bc[f.severity] = (bc[f.severity] || 0) + 1;
   if (!report.errors.length || report.totalFindings) {
@@ -142,7 +153,8 @@ export function renderMarkdown(report) {
     lines.push(
       `Found **${blocking.length}** finding(s)${scope}. ` +
         `${bc.critical} critical, ${bc.major} major, ${bc.minor} minor, ${bc.info} info.` +
-        (leads.length ? ` Plus ${leads.length} lead(s), not blocking.` : '')
+        (leads.length ? ` Plus ${leads.length} lead(s), not blocking.` : '') +
+        (report.suppressedCount > 0 ? ` Plus ${report.suppressedCount} suppressed.` : '')
     );
   }
   lines.push('');
@@ -175,9 +187,33 @@ export function renderMarkdown(report) {
     lines.push('');
     renderList(leads);
   }
-  if (!report.findings.length && !report.errors.length) {
+  if (!active.length && !report.errors.length) {
     lines.push('No issues found. ✅');
     lines.push('');
+  }
+  if (suppressed.length) {
+    lines.push(`## Suppressed (${suppressed.length})`);
+    lines.push('');
+    for (const f of suppressed) {
+      renderList([f]);
+      lines.splice(lines.length - 1, 0, '', `**Suppressed:** ${f.suppressed.by} — ${f.suppressed.reason || 'no reason given'}`);
+    }
+  }
+  if (report.staleBaseline?.length) {
+    lines.push(`## Stale baseline entries (${report.staleBaseline.length})`);
+    lines.push('');
+    for (const e of report.staleBaseline) lines.push(`- \`${e.file}\` · ${e.category} · \`${e.code}\``);
+    lines.push('');
+  }
+  if (report.pendingSuppressions?.length) {
+    lines.push(`## Suppressions not yet on the base branch (${report.pendingSuppressions.length})`);
+    lines.push('');
+    lines.push(
+      'These suppressions count once they are merged. A small pull request adding ' +
+        'this to `.review-baseline.json` unblocks this one.'
+    );
+    lines.push('');
+    lines.push('```json', JSON.stringify(report.pendingSuppressions, null, 2), '```', '');
   }
 
   if (report.summaries.length) {
