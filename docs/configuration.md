@@ -45,6 +45,72 @@ Every file is validated. An unknown key, a wrong type or invalid JSON stops the
 review with exit `2` and names the file and key. In CI, keep `--config` files
 outside the reviewed checkout, so a change under review cannot edit them.
 
+## Suppressing findings
+
+A false alarm can be silenced in two ways. Both keep the finding in the report
+under "Suppressed", with the reason, and leave it out of the gate.
+
+### Inline comment
+
+Add `review-ignore` in a comment on the line the finding points at, or on a
+comment-only line directly above it:
+
+```js
+db.query(sql); // review-ignore: sql-injection -- sql is built from a constant
+// review-ignore -- internal tool, input is trusted
+eval(expr);
+```
+
+- `: <category>` is optional. Without it, every category on that line is
+  suppressed.
+- `-- <reason>` is optional. Give one, so the report shows why.
+- The comment can start with `//`, `#` or `--`, or sit inside `/* */`.
+
+### Baseline file
+
+`.review-baseline.json` at the repository root lists findings to ignore:
+
+```json
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "src/db.js",
+      "category": "sql-injection",
+      "code": "db.query(sql);",
+      "reason": "accepted risk"
+    }
+  ]
+}
+```
+
+Entries are sorted, one per finding. To record today's findings, run:
+
+```sh
+opencodereviewer scan /repo --write-baseline
+```
+
+(`ci` accepts the flag too.) The file is written and the gate does not fail,
+so the exit code is `0` even when the gate would have failed. If the review
+is incomplete, the run exits `3` and writes nothing. If the existing baseline
+is malformed, it exits `2`. `--write-baseline` cannot be combined with
+`--dry-run`. Entries whose file is gone, or whose code is no longer in the
+file, are stale: the report lists them, and `--write-baseline` drops them.
+
+### How a finding is matched
+
+A finding matches when the file, the category and the text of the flagged
+line are the same. Whitespace is collapsed and secrets are masked before the
+comparison. Line numbers and the model's wording do not matter, so an entry
+survives edits elsewhere in the file.
+
+Trade-off: another finding of the same category on the same line is
+suppressed too.
+
+Local `scan` and dashboard runs read suppressions from the working copy. In
+`ci`, only suppressions on the base commit count (see
+[CI mode](ci.md#suppressions)).
+
 ## Environment variables
 
 | Variable | Meaning | Default |
