@@ -13,7 +13,7 @@ import { batchReviewPrompt, diffReviewPrompt } from './core/prompts.js';
 import { refineFindings } from './core/refine.js';
 import { buildReport, writeReportFiles, renderMarkdown, truncationWarning } from './core/report.js';
 import { planScan, resolveSubdir, reviewScan } from './core/scan.js';
-import { applySuppressions, writeBaseline } from './core/suppress.js';
+import { applySuppressions, readBaseline, writeBaseline } from './core/suppress.js';
 
 function logConfig(config) {
   console.log(`[OpenCodeReviewer] config: ${config.sources.join(', ') || 'built-in defaults'}`);
@@ -109,6 +109,16 @@ async function ciMode(repoRoot, options, config, ctx, trusted, headFiles) {
     return;
   }
 
+  // A malformed baseline fails the run before any model call.
+  try {
+    readBaseline({ repoRoot, trusted, mode: 'ci' });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
+
   let results = [];
   if (units.length) {
     const runnable = units.map((u) => ({
@@ -148,7 +158,15 @@ async function ciMode(repoRoot, options, config, ctx, trusted, headFiles) {
 async function scanMode(repoRoot, options, config) {
   console.log(`[OpenCodeReviewer] full review of ${repoRoot}`);
   logConfig(config);
-  const plan = await planScan(repoRoot, config, { subdir: options.path });
+  let plan;
+  try {
+    plan = await planScan(repoRoot, config, { subdir: options.path });
+  } catch (err) {
+    if (!(err instanceof ConfigError)) throw err;
+    console.error(`[OpenCodeReviewer] ${err.message}`);
+    process.exitCode = 2;
+    return;
+  }
   const scope = options.path ? ` in ${options.path}/` : '';
   console.log(`[OpenCodeReviewer] ${plan.files.length} file(s)${scope} to review in ${plan.batches.length} batch(es)`);
   logTruncated(plan.truncated);

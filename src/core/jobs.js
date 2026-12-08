@@ -10,7 +10,7 @@ import { sumUsage } from './opencodeClient.js';
 import { buildReport, priceUsage, truncationWarning } from './report.js';
 import { batchContents, refineFindings } from './refine.js';
 import { planScan, reviewScan } from './scan.js';
-import { applySuppressions } from './suppress.js';
+import { applySuppressions, readBaseline } from './suppress.js';
 import { deleteRun, isRunId, loadAllRuns, loadRun, readUsage, recordUsage, saveRun } from './runs.js';
 
 /**
@@ -296,6 +296,7 @@ async function rerun(job) {
   const { signal } = job.controller;
   const previous = job.report;
   const { batches, total } = job.retry;
+  readBaseline({ repoRoot: job.repoRoot, trusted: null, mode: 'local' }); // a malformed one fails before any model call
   const context = readContextFile(job.repoRoot, job.config);
   const runnable = batches.map((b) => ({
     label: b.label,

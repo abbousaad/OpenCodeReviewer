@@ -92,8 +92,9 @@ opencodereviewer scan /repo --write-baseline
 
 (`ci` accepts the flag too.) The file is written and the gate does not fail,
 so the exit code is `0` even when the gate would have failed. If the review
-is incomplete, the run exits `3` and writes nothing. If the existing baseline
-is malformed, it exits `2`. `--write-baseline` cannot be combined with
+is incomplete, the run exits `3` and writes nothing. A malformed baseline is a
+configuration error: any run exits `2` (a dashboard run fails) before the
+model is called. `--write-baseline` cannot be combined with
 `--dry-run`. Entries whose file is gone, or whose code is no longer in the
 file, are stale: the report lists them, and `--write-baseline` drops them.
 

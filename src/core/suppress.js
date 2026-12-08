@@ -76,6 +76,16 @@ export function headLine(repoRoot, file, line) {
   return lineAt(readWorking(repoRoot, file), line);
 }
 
+/**
+ * The baseline entries applySuppressions uses: from the base commit in CI
+ * (none without one), else from the working copy. Throws a ConfigError when
+ * the file is malformed, so a run can check it before any model call.
+ */
+export function readBaseline({ repoRoot, trusted, mode }) {
+  if (mode === 'ci') return trusted ? parseBaseline(trusted.read(BASELINE_FILE), BASELINE_FILE) : [];
+  return parseBaseline(readWorking(repoRoot, BASELINE_FILE), BASELINE_FILE);
+}
+
 const entryKey = (file, category, code) => JSON.stringify([file, category, code]);
 
 /**
@@ -94,7 +104,7 @@ export function applySuppressions(findings, { repoRoot, trusted, mode, head = nu
   const fromCommit = (reader, rel) => (path.isAbsolute(rel) || rel.split(/[\\/]/).includes('..') ? null : reader(rel));
   const readRules = (rel) => (ci ? fromCommit(trusted.read, rel) : readWorking(repoRoot, rel));
 
-  const baseline = parseBaseline(readRules(BASELINE_FILE), BASELINE_FILE);
+  const baseline = readBaseline({ repoRoot, trusted, mode });
   const byKey = new Map(baseline.map((e) => [entryKey(e.file, e.category, e.code), e]));
 
   const cache = new Map(); // one read per file and source

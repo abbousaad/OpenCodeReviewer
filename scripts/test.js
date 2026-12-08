@@ -315,6 +315,15 @@ function suppressionRepo(t, base, head) {
   return { root, repo, env, ci };
 }
 
+// Review calls the mock made, from its MOCK_TRACE file.
+const modelCalls = (tracePath) => {
+  try {
+    return readFileSync(tracePath, 'utf8').split('\n').filter((l) => l.startsWith('start ')).length;
+  } catch {
+    return 0;
+  }
+};
+
 const baselineFor = (code) => JSON.stringify({ version: 1, entries: [{ file: 'app.js', category: 'security', code, reason: 'accepted risk' }] });
 
 test('scan: an inline review-ignore at or above the gate passes the run', { timeout: 20000 }, (t) => {
@@ -340,9 +349,15 @@ test('scan: an inline review-ignore at or above the gate passes the run', { time
   assert.match(run.stdout, /\[OpenCodeReviewer\] 1 finding\(s\) suppressed/);
 
   writeFileSync(path.join(repo, '.review-baseline.json'), '{not json');
-  const malformed = scan();
+  const tracePath = path.join(root, 'trace');
+  const malformed = spawnSync(process.execPath, ['src/cli.js', 'scan', repo], {
+    env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2), MOCK_TRACE: tracePath },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
   assert.equal(malformed.status, 2, malformed.stderr);
   assert.match(malformed.stderr, /\[OpenCodeReviewer\] \.review-baseline\.json: not valid JSON/);
+  assert.equal(modelCalls(tracePath), 0);
 });
 
 test('CI: a review-ignore added by the change is ignored and listed as pending', { timeout: 20000 }, (t) => {
@@ -430,6 +445,21 @@ test('CI: a malformed baseline on the base fails with exit code 2', { timeout: 2
   assert.equal(run.status, 2, run.stderr);
   assert.match(run.stderr, /\[OpenCodeReviewer\] \.review-baseline\.json: "version" must be 1/);
   assert.equal(run.report, null);
+});
+
+test('CI: a malformed baseline on the base fails before any model call', { timeout: 20000 }, (t) => {
+  const { root, repo, env } = suppressionRepo(t,
+    { 'app.js': 'query(sql);\n', '.review-baseline.json': '{not json' },
+    { 'app.js': 'const a = 1;\nquery(sql);\n' });
+  const tracePath = path.join(root, 'trace');
+  const run = spawnSync(process.execPath, ['src/cli.js', 'ci', repo, '--base', 'HEAD^'], {
+    env: { ...env, REPORT_DIR: root, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2), MOCK_TRACE: tracePath },
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /\.review-baseline\.json: not valid JSON/);
+  assert.equal(modelCalls(tracePath), 0);
 });
 
 test('CI --diff turns suppressions off and says so', { timeout: 20000 }, (t) => {
@@ -926,7 +956,9 @@ test('a retried batch goes through the finding policy and cannot flip the gate',
 });
 
 test('dashboard runs apply suppressions and fail on a malformed baseline', { timeout: 20000 }, async (t) => {
-  const c = await dashboardClient(t, { MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2) });
+  const tracePath = path.join(os.tmpdir(), `ocr-trace-sup-${process.pid}-${Date.now()}`);
+  t.after(() => rmSync(tracePath, { force: true }));
+  const c = await dashboardClient(t, { MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(2), MOCK_TRACE: tracePath });
   writeFileSync(path.join(c.repo, 'app.js'), '// review-ignore -- fixture\nquery(sql);\n');
   const { data: started } = await c.call('POST', '/api/review', { repoRoot: c.repo });
   const done = await c.waitFor(started.id, ['completed']);
@@ -934,9 +966,11 @@ test('dashboard runs apply suppressions and fail on a malformed baseline', { tim
   assert.equal(done.gateFailed, false);
 
   writeFileSync(path.join(c.repo, '.review-baseline.json'), '{not json');
+  const calls = modelCalls(c.env.MOCK_TRACE);
   const { data: bad } = await c.call('POST', '/api/review', { repoRoot: c.repo });
   const failed = await c.waitFor(bad.id, ['error']);
   assert.match(failed.error, /\.review-baseline\.json: not valid JSON/);
+  assert.equal(modelCalls(c.env.MOCK_TRACE), calls);
 });
 
 test('a retry re-applies suppressions to the earlier findings', { timeout: 20000 }, async (t) => {
