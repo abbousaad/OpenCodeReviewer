@@ -128,7 +128,10 @@ export function applySuppressions(findings, { repoRoot, trusted, mode }) {
     }
     if (ci) {
       const pending = headIgnoresOf(finding.file).find((m) => covers(m, code, finding.category));
-      if (pending) pendingSuppressions.push({ file: finding.file, category: finding.category, code, reason: pending.reason });
+      const key = entryKey(finding.file, finding.category, code);
+      if (pending && !pendingSuppressions.some((p) => entryKey(p.file, p.category, p.code) === key)) {
+        pendingSuppressions.push({ file: finding.file, category: finding.category, code, reason: pending.reason });
+      }
     }
     return finding;
   });

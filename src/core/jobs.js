@@ -304,12 +304,14 @@ async function rerun(job) {
   const results = (await runUnits(runnable, { concurrency: job.config.concurrency, signal, onProgress: progress(job) }))
     .filter(Boolean);
   const done = new Set(results.map((r) => r.label));
-  // Retried batches get the same policy and checking pass; earlier findings are already final.
-  const { findings: refined, checks } = await refineFindings(results, { files: batchContents(batches), config: job.config, signal });
+  // Retried batches get the same suppressions, policy and checking pass; earlier findings are already final.
+  const suppress = (list) => applySuppressions(list, { repoRoot: job.repoRoot, trusted: null, mode: 'local' });
+  const { findings: refined, checks } = await refineFindings(results, { files: batchContents(batches), config: job.config, signal, suppress });
 
-  // Suppressions are matched again on every finding, so one removed since the run no longer applies.
-  const earlier = previous.findings.map(({ suppressed, ...finding }) => finding);
-  const { findings, suppression } = applySuppressions([...earlier, ...refined], { repoRoot: job.repoRoot, trusted: null, mode: 'local' });
+  // Suppressions are matched again on every earlier finding, so one removed since the run no longer applies.
+  const earlier = suppress(previous.findings.map(({ suppressed, ...finding }) => finding));
+  const findings = [...earlier.findings, ...refined];
+  const suppression = { ...earlier.suppression, suppressedCount: findings.filter((f) => f.suppressed).length };
 
   // The earlier findings and usage stay as one result; failed batches that
   // did not run again keep their error.

@@ -54,8 +54,8 @@ export async function reviewScan(plan, { config, signal, onProgress }) {
   const cancelled = Boolean(signal?.aborted);
   const finished = results.filter(Boolean);
   const contents = batchContents(batches);
-  const { findings: refined, checks } = await refineFindings(finished, { files: contents, config, signal });
-  const { findings, suppression } = applySuppressions(refined, { repoRoot: plan.repoRoot, trusted: null, mode: 'local' });
+  const suppress = (list) => applySuppressions(list, { repoRoot: plan.repoRoot, trusted: null, mode: 'local' });
+  const { findings, suppression, checks } = await refineFindings(finished, { files: contents, config, signal, suppress });
   return buildReport({
     mode: 'standalone',
     findings,

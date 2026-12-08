@@ -22,6 +22,7 @@ import { matchReport } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
 import { writeResults, formatTable } from './eval/results.js';
 import { demotedFindings } from './eval/run.js';
+import { refineFindings } from '../src/core/refine.js';
 import { applySuppressions, headLine, normalizeCode, parseBaseline, parseIgnores } from '../src/core/suppress.js';
 import { deflateRawSync } from 'node:zlib';
 
@@ -295,9 +296,11 @@ function suppressionRepo(t, base, head) {
   commit(head);
   const reports = path.join(root, 'reports');
   mkdirSync(reports);
+  // `line` is the line of the one SQL finding, or the list of findings the model returns.
   const ci = (line, ...args) => {
+    const findings = typeof line === 'number' ? sqlFinding(line) : JSON.stringify(line);
     const run = spawnSync(process.execPath, ['src/cli.js', 'ci', repo, '--base', 'HEAD^', ...args], {
-      env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: sqlFinding(line) },
+      env: { ...env, REPORT_DIR: reports, MOCK_STANDALONE: '0', MOCK_REPLY: '', MOCK_FINDINGS: findings },
       encoding: 'utf8',
       timeout: 15000,
     });
@@ -381,6 +384,22 @@ test('CI: the baseline is read from the base, not the change', { timeout: 20000 
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.report.suppressedCount, 1);
   assert.equal(run.report.findings[0].suppressed.by, 'baseline');
+});
+
+test('CI: a new finding near a baselined one is not merged into it and still fails the gate', { timeout: 20000 }, (t) => {
+  const { ci } = suppressionRepo(t,
+    { 'app.js': 'x;\nquery(sql);\n', '.review-baseline.json': baselineFor('query(sql);') },
+    { 'app.js': 'x;\nquery(sql);\ny;\nexec(req.query.cmd);\n' });
+  const run = ci([
+    { severity: 'critical', file: 'app.js', line: 2, category: 'security', message: 'old accepted SQL injection' },
+    { severity: 'critical', file: 'app.js', line: 4, category: 'security', message: 'NEW command injection' },
+  ]);
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.report.suppressedCount, 1);
+  const byLine = Object.fromEntries(run.report.findings.map((f) => [f.line, f]));
+  assert.equal(byLine[2].suppressed.by, 'baseline');
+  assert.equal(byLine[4].suppressed, undefined);
+  assert.equal(byLine[4].message, 'NEW command injection');
 });
 
 test('CI: a malformed baseline on the base fails with exit code 2', { timeout: 20000 }, (t) => {
@@ -2655,6 +2674,27 @@ test('applySuppressions: a pending suppression never carries the raw secret', (t
   assert.equal(suppression.pendingSuppressions.length, 1);
   assert.equal(suppression.pendingSuppressions[0].code, "const k = '[REDACTED aws-access-key]';");
   assert.ok(!JSON.stringify(suppression).includes('AKIAIOSFODNN7EXAMPLE'));
+});
+
+test('refineFindings suppresses raw findings before merging, so only the suppressed one stops counting', async (t) => {
+  const root = suppressRepo(t, { 'a.js': 'x;\nquery(sql); // review-ignore -- accepted\ny;\nexec(req.query.cmd);\n' });
+  const raw = [
+    sf({ line: 2, severity: 'critical', message: 'old' }),
+    sf({ line: 4, severity: 'major', message: 'new' }),
+    sf({ line: 3, severity: 'minor', category: 'style', message: 'style' }),
+  ];
+  const suppress = (list) => applySuppressions(list, { repoRoot: root, trusted: null, mode: 'local' });
+  const { findings, suppression } = await refineFindings([{ label: 'x', findings: raw }], { files: {}, config: { checkFindings: false }, suppress });
+  assert.equal(findings.length, 3);
+  assert.equal(suppression.suppressedCount, 1);
+  const config = { severityGate: 'major', securityOnly: true, proofGate: false };
+  const report = buildReport({ mode: 'test', meta: {}, results: [], findings, suppression, config });
+  assert.equal(report.suppressedCount, 1);
+  assert.equal(report.totalFindings, 2);
+  assert.equal(report.maxSeverity, 'major');
+  assert.equal(report.leadCount, 1);
+  assert.equal(report.gateFailed, true);
+  assert.equal(buildReport({ mode: 'test', meta: {}, results: [], findings, suppression, config: { ...config, severityGate: 'critical' } }).gateFailed, false);
 });
 
 test('a suppressed finding does not fail the gate and is listed with its reason', () => {

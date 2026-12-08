@@ -28,10 +28,12 @@ export function applyFindingPolicy(findings, { dupWindow = 3 } = {}) {
   // Merge same-file, same-category findings whose line is within dupWindow of
   // the group's FIRST line (bounded, so chains cannot drift). The group is
   // represented by its highest-severity member (blocking, then earliest, on ties).
+  // A suppressed finding never merges with an active one, so a suppression
+  // cannot hide a nearby finding it does not cover.
   const groups = [];
-  const open = new Map(); // `${file}\0${category}` -> current group
+  const open = new Map(); // `${file}\0${category}\0${suppressed}` -> current group
   for (const f of demoted) {
-    const key = `${f.file}\0${f.category}`;
+    const key = `${f.file}\0${f.category}\0${Boolean(f.suppressed)}`;
     const g = open.get(key);
     if (g && f.line != null && g.firstLine != null && Math.abs(f.line - g.firstLine) <= dupWindow) {
       g.members.push(f);

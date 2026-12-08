@@ -119,17 +119,17 @@ async function ciMode(repoRoot, options, config, ctx, trusted) {
   }
 
   // The diff path holds no full-file contents, so the checker leaves findings blocking.
-  const { findings: refined, checks } = await refineFindings(results, { files: {}, config });
-  let suppressed;
+  const suppress = (list) => applySuppressions(list, { repoRoot, trusted, mode: 'ci' });
+  let refined;
   try {
-    suppressed = applySuppressions(refined, { repoRoot, trusted, mode: 'ci' });
+    refined = await refineFindings(results, { files: {}, config, suppress });
   } catch (err) {
     if (!(err instanceof ConfigError)) throw err;
     console.error(`[OpenCodeReviewer] ${err.message}`);
     process.exitCode = 2;
     return;
   }
-  const { findings, suppression } = suppressed;
+  const { findings, suppression, checks } = refined;
   const report = buildReport({
     mode: 'ci',
     findings,
