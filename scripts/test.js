@@ -23,7 +23,7 @@ import { scoreRun, aggregate } from './eval/metrics.js';
 import { writeResults, formatTable } from './eval/results.js';
 import { demotedFindings } from './eval/run.js';
 import { refineFindings } from '../src/core/refine.js';
-import { applySuppressions, headLine, normalizeCode, parseBaseline, parseIgnores } from '../src/core/suppress.js';
+import { applySuppressions, headLine, normalizeCode, parseBaseline, parseIgnores, writeBaseline } from '../src/core/suppress.js';
 import { deflateRawSync } from 'node:zlib';
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
@@ -2505,6 +2505,22 @@ test('run page separates leads from blocking findings', () => {
   assert.deepEqual(strict.blocking, [d]);
 });
 
+test('run page shows suppressed findings without lead styling', () => {
+  const js = readFileSync('src/public/run.js', 'utf8');
+  const m = js.match(/function renderFileGroups[\s\S]*?\n}\n/);
+  assert.ok(m, 'run.js defines renderFileGroups');
+  const render = new Function('escapeHtml', 'severityChips', 'countBySeverity', `${m[0]}; return renderFileGroups;`)(
+    (v) => String(v).replace(/</g, '&lt;'), () => '', () => ({}));
+  const f = { file: 'a.js', line: 2, severity: 'major', category: 'security', message: '<m>', checkedReason: 'not proven',
+    suppressed: { by: 'inline', reason: '<why>' } };
+  const html = render([f], 'suppressed');
+  assert.doesNotMatch(html, /class="finding major lead"/);
+  assert.doesNotMatch(html, /why a lead/);
+  assert.match(html, /suppressed ›<\/span> inline — &lt;why>/);
+  assert.match(render([{ ...f, suppressed: undefined }], 'lead'), /class="finding major lead"[\s\S]*why a lead/);
+  assert.match(js, /renderFileGroups\(list, 'suppressed'\)/);
+});
+
 const B = (o) => ({ file: 'a.js', line: 5, severity: 'major', category: 'security', message: 'm', ...o });
 const cfg = (o) => ({ severityGate: 'major', securityOnly: true, proofGate: false, ...o });
 
@@ -2679,6 +2695,32 @@ test('applySuppressions: in ci, a head-only marker is pending and a base marker 
   assert.equal(findings[0].suppressed, undefined);
   assert.deepEqual(findings[1].suppressed, { by: 'inline', reason: '' });
   assert.deepEqual(suppression.pendingSuppressions, [{ file: 'a.js', category: 'security', code: 'query(sql);', reason: 'why' }]);
+});
+
+test('applySuppressions: an empty code never matches, and a marker category ignores case', (t) => {
+  const baseline = JSON.stringify({ version: 1, entries: [{ file: 'a.js', category: 'bug', code: '', reason: '' }] });
+  const root = suppressRepo(t, {
+    'a.js': 'x;\n// review-ignore\n\n// review-ignore: Security -- ok\nquery(sql);\n// review-ignore\n',
+    '.review-baseline.json': baseline,
+  });
+  const { findings, suppression } = applySuppressions(
+    [sf({ line: 3 }), sf({ line: 3, category: 'bug' }), sf({ line: 5 })], { repoRoot: root, trusted: null, mode: 'local' });
+  // The markers on lines 2 and 6 point at a blank line and past the end; the baseline entry has no code.
+  assert.equal(findings[0].suppressed, undefined);
+  assert.equal(findings[1].suppressed, undefined);
+  assert.deepEqual(findings[2].suppressed, { by: 'inline', reason: 'ok' });
+  assert.equal(suppression.suppressedCount, 1);
+});
+
+test('writeBaseline skips findings already suppressed inline and blank lines', (t) => {
+  const root = suppressRepo(t, { 'a.js': '// review-ignore\nquery(sql);\n\nrun(cmd);\n' });
+  writeBaseline(root, [
+    sf({ line: 2, suppressed: { by: 'inline', reason: '' } }),
+    sf({ line: 3 }),
+    sf({ line: 4 }),
+  ], []);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, '.review-baseline.json'), 'utf8')).entries,
+    [{ file: 'a.js', category: 'security', code: 'run(cmd);', reason: '' }]);
 });
 
 test('applySuppressions: in ci without a base, suppressions are off', (t) => {

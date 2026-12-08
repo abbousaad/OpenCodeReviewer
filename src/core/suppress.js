@@ -125,7 +125,8 @@ export function applySuppressions(findings, { repoRoot, trusted, mode, head = nu
   const parsed = (key, text) => cached(key, () => (text === null ? [] : parseIgnores(text)));
   const ignoresOf = (rel) => parsed(`pr:${rel}`, rulesText(rel));
   const headIgnoresOf = (rel) => parsed(`ph:${rel}`, headText(rel));
-  const covers = (marker, code, category) => marker.code === code && (marker.category === null || marker.category === category);
+  const covers = (marker, code, category) => marker.code === code
+    && (marker.category === null || marker.category.toLowerCase() === String(category).toLowerCase());
 
   let suppressedCount = 0;
   const pendingSuppressions = [];
@@ -133,6 +134,7 @@ export function applySuppressions(findings, { repoRoot, trusted, mode, head = nu
     const raw = lineAt(headText(finding.file), finding.line);
     if (raw === null) return finding;
     const code = normalizeCode(raw);
+    if (code === '') return finding; // a blank line identifies nothing: no marker or entry matches it
     const entry = byKey.get(entryKey(finding.file, finding.category, code));
     if (entry) {
       suppressedCount++;
@@ -180,9 +182,11 @@ export function writeBaseline(repoRoot, findings, staleBaseline) {
   let removed = 0;
   for (const e of staleBaseline) if (entries.delete(entryKey(e.file, e.category, e.code))) removed++;
   for (const f of findings) {
+    if (f.suppressed?.by === 'inline') continue; // its review-ignore already covers it
     const raw = headLine(repoRoot, f.file, f.line);
     if (raw === null) continue;
     const code = normalizeCode(raw);
+    if (code === '') continue; // would never match
     const key = entryKey(f.file, f.category, code);
     if (!entries.has(key)) entries.set(key, { file: f.file, category: f.category, code, reason: '' });
   }

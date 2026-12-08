@@ -137,7 +137,7 @@ function renderFindings() {
   $('findings').innerHTML = blocking.length ? renderFileGroups(blocking) : '<p class="empty">No blocking findings.</p>';
   $('leads-panel').classList.toggle('hidden', !leads.length);
   $('leads-count').textContent = `${leads.length}`;
-  $('leads').innerHTML = renderFileGroups(leads, true);
+  $('leads').innerHTML = renderFileGroups(leads, 'lead');
 }
 
 // Suppressed findings (inline review-ignore or baseline) never block the gate.
@@ -147,7 +147,7 @@ function renderSuppressed(list, report) {
   const stale = report.staleBaseline || [];
   $('suppressed-panel').classList.toggle('hidden', !list.length && !stale.length);
   $('suppressed-count').textContent = `${list.length}`;
-  $('suppressed').innerHTML = renderFileGroups(list, true) + (stale.length ? `
+  $('suppressed').innerHTML = renderFileGroups(list, 'suppressed') + (stale.length ? `
     <div class="stale">
       <div class="faint small">Stale baseline entries (no longer match any finding)</div>
       <ul class="plain">${stale.map((e) => `<li><span class="mono-strong">${escapeHtml(e.file)}</span>
@@ -176,7 +176,9 @@ function splitByStatus(list, cfg = {}) {
   return { blocking, leads, suppressed };
 }
 
-function renderFileGroups(list, isLead = false) {
+// `kind` is 'blocking', 'lead' or 'suppressed'; only leads get the lead styling.
+function renderFileGroups(list, kind = 'blocking') {
+  const isLead = kind === 'lead';
   const byFile = new Map();
   for (const f of list) {
     const key = f.file || '(no file)';
