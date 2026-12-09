@@ -10,16 +10,20 @@ set -euo pipefail
 
 IMAGE=ghcr.io/abbousaad/opencodereviewer
 
-cd "$(git rev-parse --show-toplevel)"
+# Separate assignments, so set -e stops the script outside a git work tree.
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+head=$(git rev-parse HEAD)
+status=$(git status --porcelain)
 version=$(node -p "require('./package.json').version")
 tag="v$version"
 
 # Untracked files count: COPY would put them in the image.
-if [ -n "$(git status --porcelain)" ]; then
+if [ -n "$status" ]; then
   echo "release-image: the working tree must be clean (commit or remove changes and untracked files)." >&2
   exit 1
 fi
-if [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}" || true)" != "$(git rev-parse HEAD)" ]; then
+if [ "$(git rev-parse -q --verify "refs/tags/$tag^{commit}" || true)" != "$head" ]; then
   echo "release-image: HEAD must be the $tag tag (git checkout $tag)." >&2
   exit 1
 fi

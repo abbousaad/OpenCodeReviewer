@@ -47,9 +47,9 @@ requests and trust the gate.
 - In CI, business rules, context files and review settings come from the
   target branch, so a pull request cannot rewrite the rules it is judged by.
 - Secrets are masked before any code reaches the model.
-- Inline suppression comments and a baseline file dismiss false alarms;
-  they never silence secrets or critical findings without a person's
-  approval.
+- Inline suppression comments and a baseline file dismiss false alarms. In
+  CI they are read from the target branch, so a pull request cannot silence
+  its own findings.
 - Reviews run as an OpenCode agent with every tool denied, and a
   repository's own config cannot change the model, gate or request rate.
 

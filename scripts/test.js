@@ -3187,3 +3187,21 @@ test('the CHANGELOG top entry and the README image match package.json', () => {
   assert.equal(readFileSync('CHANGELOG.md', 'utf8').match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1], version);
   assert.ok(readFileSync('README.md', 'utf8').includes(`ghcr.io/abbousaad/opencodereviewer:${version}`));
 });
+
+test('release-image refuses to run outside a git repository', (t) => {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'release-nogit-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, 'bin');
+  const log = path.join(root, 'docker.log');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'docker'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\n`, { mode: 0o755 });
+  writeFileSync(path.join(root, 'package.json'), '{"version":"1.0.0"}\n');
+  const run = spawnSync('bash', [path.resolve('scripts/release-image.sh')], {
+    cwd: root,
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GIT_CEILING_DIRECTORIES: path.dirname(root) },
+    encoding: 'utf8',
+  });
+  assert.notEqual(run.status, 0);
+  assert.equal(existsSync(log), false);
+  assert.doesNotMatch(run.stdout, /pushed/i);
+});
