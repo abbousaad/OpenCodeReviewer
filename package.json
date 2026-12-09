@@ -15,7 +15,8 @@
     "ci": "node src/cli.js ci",
     "scan": "node src/cli.js scan",
     "benchmark": "npm test --prefix benchmark",
-    "smoke": "node scripts/smoke.js"
+    "smoke": "node scripts/smoke.js",
+    "release:image": "scripts/release-image.sh"
   },
   "dependencies": {
     "express": "^5.3.0",
