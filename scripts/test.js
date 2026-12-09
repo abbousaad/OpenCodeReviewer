@@ -3180,3 +3180,10 @@ test('release-image fails when docker fails', (t) => {
   assert.equal(run.status, 1);
   assert.doesNotMatch(run.stdout, /pushed/i);
 });
+
+test('the CHANGELOG top entry and the README image match package.json', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.equal(version, '1.0.0');
+  assert.equal(readFileSync('CHANGELOG.md', 'utf8').match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1], version);
+  assert.ok(readFileSync('README.md', 'utf8').includes(`ghcr.io/abbousaad/opencodereviewer:${version}`));
+});

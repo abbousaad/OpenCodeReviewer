@@ -1,6 +1,6 @@
 {
   "name": "opencodereviewer",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "OpenCodeReviewer reviews Git ranges or unified diffs in any CI system and offers a standalone web dashboard.",
   "type": "module",
   "engines": {

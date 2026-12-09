@@ -47,8 +47,10 @@ comes with a new release.
 ## Quick start
 
 ```bash
-docker build -t opencodereviewer .
+docker pull ghcr.io/abbousaad/opencodereviewer:1.0.0
 ```
+
+Or build it from source with `docker build -t ghcr.io/abbousaad/opencodereviewer:1.0.0 .`.
 
 **Dashboard** — then open <http://127.0.0.1:3000> and sign in as `ocr-admin` / `ocr-admin`
 (you'll be asked to change the password).
@@ -57,7 +59,7 @@ docker build -t opencodereviewer .
 docker run --rm -p 127.0.0.1:3000:3000 \
   -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
   -v ocr-data:/data -v "$PWD":/repo:ro \
-  opencodereviewer
+  ghcr.io/abbousaad/opencodereviewer:1.0.0
 ```
 
 **CI** — exits `1` when a finding reaches the severity gate.
@@ -65,7 +67,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
 ```bash
 docker run --rm -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
   -v "$PWD":/repo -w /repo \
-  opencodereviewer opencodereviewer ci /repo --base origin/main --merge-base
+  ghcr.io/abbousaad/opencodereviewer:1.0.0 opencodereviewer ci /repo --base origin/main --merge-base
 ```
 
 **Scan** — reviews every file, with the same report and exit codes.
@@ -73,7 +75,7 @@ docker run --rm -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
 ```bash
 docker run --rm -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
   -v "$PWD":/repo -w /repo \
-  opencodereviewer opencodereviewer scan /repo
+  ghcr.io/abbousaad/opencodereviewer:1.0.0 opencodereviewer scan /repo
 ```
 
 ## Docs
