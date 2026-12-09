@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { ROOT } from './config.js';
@@ -15,6 +16,29 @@ export function setExtraEnv(getEnv) {
 
 export const DEFAULT_TIMEOUT_SECONDS = 300;
 
+let bundledBin;
+
+/**
+ * The OpenCode binary to run: OPENCODE_BIN when set, otherwise the one from
+ * the pinned `opencode-ai` dependency, never an `opencode` found on PATH.
+ */
+export function opencodeBin(env = process.env) {
+  if (env.OPENCODE_BIN) return env.OPENCODE_BIN;
+  if (!bundledBin) {
+    const require = createRequire(import.meta.url);
+    let manifest;
+    try {
+      manifest = require.resolve('opencode-ai/package.json');
+    } catch {
+      // Not installed: this path does not exist, so the run reports how to fix it.
+      return path.join(ROOT, 'node_modules', '.bin', 'opencode');
+    }
+    const { bin } = require(manifest);
+    bundledBin = path.resolve(path.dirname(manifest), typeof bin === 'string' ? bin : bin.opencode);
+  }
+  return bundledBin;
+}
+
 /**
  * Run one headless OpenCode request with the model selected for this review.
  * `retryable` is set when the process timed out or exited with an error, as
@@ -27,13 +51,14 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
     env.OPENCODE_CONFIG = path.join(ROOT, 'opencode.json');
   }
   const timeout = timeoutSeconds * 1000;
+  const bin = opencodeBin(env);
   let stdout = '';
   let failure;
   let retryable = false;
   try {
     // OpenCode 1.x runs privately by default. OpenCode 2.x exposes this flag.
     // Parallel batches share one check; a failed check is retried next time.
-    runOptions ??= execFileP('opencode', ['run', '--help'], { env, timeout })
+    runOptions ??= execFileP(bin, ['run', '--help'], { env, timeout })
       .then(({ stdout }) => (/^\s*--standalone\b/m.test(stdout) ? ['--standalone'] : []))
       .catch((err) => {
         runOptions = undefined;
@@ -43,7 +68,7 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
     // already holds the code, and tools add tokens and let reviewed code
     // steer the agent. OpenCode 2.x reads opencode.json from the cwd.
     const args = ['run', ...(await runOptions), '--agent', agent, '--format', 'json', '-m', model];
-    const invocation = execFileP('opencode', args, {
+    const invocation = execFileP(bin, args, {
       cwd: ROOT,
       env,
       timeout,
@@ -65,14 +90,16 @@ export async function runOpenCode(prompt, model, { signal, timeoutSeconds = DEFA
     retryable = !signal?.aborted && err.code !== 'ENOENT';
     failure = signal?.aborted
       ? 'Cancelled.'
-      : timedOut
-        ? `opencode run timed out after ${timeoutSeconds} s`
-        : `opencode run failed: ${detail || err.signal || err.code || 'unknown error'}`;
+      : err.code === 'ENOENT'
+        ? `opencode run failed: OpenCode not found at ${bin}; run npm install`
+        : timedOut
+          ? `opencode run timed out after ${timeoutSeconds} s`
+          : `opencode run failed: ${detail || err.signal || err.code || 'unknown error'}`;
   }
   const result = parseRunOutput(stdout);
   // OpenCode 2.x prints no step_finish events; its session export has the usage.
   if (!result.steps && result.sessionId && !signal?.aborted) {
-    const usage = await exportUsage(result.sessionId, { env, timeout });
+    const usage = await exportUsage(result.sessionId, { bin, env, timeout });
     if (usage) result.usage = usage;
   }
   delete result.steps;
@@ -136,10 +163,10 @@ function parseRunOutput(stdout) {
 }
 
 /** Session totals from `opencode session export`, or null when unavailable. */
-async function exportUsage(sessionId, { env, timeout }) {
+async function exportUsage(sessionId, { bin, env, timeout }) {
   try {
     const args = ['session', 'export', ...(await runOptions), sessionId];
-    const { stdout } = await execFileP('opencode', args, { cwd: ROOT, env, timeout, maxBuffer: 32 * 1024 * 1024 });
+    const { stdout } = await execFileP(bin, args, { cwd: ROOT, env, timeout, maxBuffer: 32 * 1024 * 1024 });
     return measure(JSON.parse(stdout).info);
   } catch {
     return null;

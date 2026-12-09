@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +26,10 @@ import { rescore } from './eval/rescore.js';
 import { refineFindings } from '../src/core/refine.js';
 import { applySuppressions, headLine, normalizeCode, parseBaseline, parseIgnores, writeBaseline } from '../src/core/suppress.js';
 import { deflateRawSync } from 'node:zlib';
+import { opencodeBin, runOpenCode } from '../src/core/opencodeClient.js';
+
+// Tests never reach a real OpenCode: a test without a fake gets "not found".
+process.env.OPENCODE_BIN = path.join(os.tmpdir(), 'opencode-not-in-tests');
 
 // Dashboards started in a test, stopped before its fixture folder is removed:
 // a server still writing there makes the removal fail and keeps the runner alive.
@@ -131,7 +135,7 @@ if (reply === 'malformed' || (reply === 'retry-major' && !prompt.includes('OUTPU
   emit('text', { text: text.slice(7) });
 }
 `, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, DATA_DIR: path.join(root, 'data') };
+  const env = { ...process.env, OPENCODE_BIN: path.join(bin, 'opencode'), DATA_DIR: path.join(root, 'data') };
   for (const name of ['REVIEW_PASSWORD', 'DEEPSEEK_API_KEY', 'OC_MODEL', 'SEVERITY_GATE']) delete env[name];
   return { root, repo, env };
 }
@@ -2370,7 +2374,7 @@ emit('text', { text: JSON.stringify({ findings: [
 ] }) });
 `, { mode: 0o755 });
   const leak = path.join(root, 'leak');
-  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, LEAK_MARKER: leak, DEEPSEEK_API_KEY: 'sk-eval-secret-xyz' };
+  const env = { ...process.env, OPENCODE_BIN: path.join(bin, 'opencode'), LEAK_MARKER: leak, DEEPSEEK_API_KEY: 'sk-eval-secret-xyz' };
   delete env.OC_MODEL; delete env.OPENCODE_CONFIG;
   const run = spawnSync(process.execPath, ['scripts/eval/run.js', '--case-dir', caseDir, '--runs', '2', '--out', path.join(root, 'out')],
     { env, encoding: 'utf8', timeout: 25000 });
@@ -2567,12 +2571,12 @@ process.stdin.on('end', () => {
 
 async function runChecker(findings, files, verdict, usage) {
   const { bin, config } = withFakeChecker(verdict);
-  const saved = process.env.PATH;
-  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  const saved = process.env.OPENCODE_BIN;
+  process.env.OPENCODE_BIN = path.join(bin, 'opencode');
   try {
     return await checkFindings(findings, { files, config, usage });
   } finally {
-    process.env.PATH = saved;
+    process.env.OPENCODE_BIN = saved;
     rmSync(bin, { recursive: true, force: true });
   }
 }
@@ -2623,8 +2627,8 @@ console.log(JSON.stringify({ type: 'text', part: { text: '{"verdict":"unconfirme
     'src/orders/huge.js': 'BIG_SIBLING' + 'x'.repeat(70_000),
   };
   const finding = { file: 'src/orders/orders.service.js', line: 2, severity: 'major', category: 'security', message: 'm', status: 'lead' };
-  const saved = process.env.PATH;
-  process.env.PATH = `${bin}${path.delimiter}${saved}`;
+  const saved = process.env.OPENCODE_BIN;
+  process.env.OPENCODE_BIN = path.join(bin, 'opencode');
   try {
     const [checked] = await checkFindings([finding], { files, config: { model: 'x/y', severityGate: 'major', timeoutSeconds: 30 } });
     assert.equal(checked.status, 'not_reproduced');
@@ -2635,7 +2639,7 @@ console.log(JSON.stringify({ type: 'text', part: { text: '{"verdict":"unconfirme
     assert.match(prompt, /mounted or declared/);
     assert.match(prompt, /generic hardening/);
   } finally {
-    process.env.PATH = saved;
+    process.env.OPENCODE_BIN = saved;
     rmSync(bin, { recursive: true, force: true });
   }
 });
@@ -3077,5 +3081,29 @@ test('--write-baseline with --dry-run is rejected', (t) => {
     const run = spawnSync(process.execPath, ['src/cli.js', cmd, repo, '--write-baseline', '--dry-run'], { env, encoding: 'utf8' });
     assert.equal(run.status, 2, `${cmd}: ${run.stderr}`);
     assert.match(run.stderr, /--write-baseline/);
+  }
+});
+
+test('opencodeBin uses the bundled opencode-ai, not PATH', () => {
+  const bin = opencodeBin({ PATH: '/opt/homebrew/bin' });
+  assert.ok(path.isAbsolute(bin));
+  assert.match(bin, /opencode-ai[\\/]bin[\\/]opencode/);
+  assert.ok(existsSync(bin));
+});
+
+test('opencodeBin honours OPENCODE_BIN', () => {
+  assert.equal(opencodeBin({ OPENCODE_BIN: '/x/opencode' }), '/x/opencode');
+  assert.notEqual(opencodeBin({ OPENCODE_BIN: '' }), '');
+});
+
+test('a missing OpenCode binary says to run npm install and is not retryable', async () => {
+  const saved = process.env.OPENCODE_BIN;
+  process.env.OPENCODE_BIN = path.join(os.tmpdir(), 'no-such-opencode');
+  try {
+    const result = await runOpenCode('hi', 'x/y', { timeoutSeconds: 5 });
+    assert.match(result.error, /npm install/);
+    assert.equal(result.retryable, false);
+  } finally {
+    if (saved === undefined) delete process.env.OPENCODE_BIN; else process.env.OPENCODE_BIN = saved;
   }
 });
