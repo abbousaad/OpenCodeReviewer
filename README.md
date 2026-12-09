@@ -33,6 +33,9 @@ through [OpenCode](https://opencode.ai), and reports where the code breaks them:
    signed-in user can delete anyone's todo.
 ```
 
+OpenCodeReviewer runs the OpenCode it ships with (1.19.6); a newer OpenCode
+comes with a new release.
+
 ## Use it three ways
 
 |  |  |

@@ -384,9 +384,10 @@ sub-projects ②/③.
 - [ ] **P10-04** Publish the tool, the benchmark and the results as open
       source.
 - [ ] **P10-05** Thesis report and final presentation.
-- [ ] **P10-06** Supported OpenCode versions: CI runs the suite against the
-      pinned 1.x and the current 2.x (2.x changed `run --format json` and
-      silently broke cost tracking, #48), and the docs state the range.
+- [x] **P10-06** One pinned OpenCode version per release (1.19.6): the
+      reviewer always runs the bundled binary, and a newer OpenCode comes with
+      a new release (2.x changed `run --format json` and silently broke cost
+      tracking, #48).
 - [ ] **P10-07** Release basics: version `1.0.0`, a tag, a CHANGELOG, a
       published Docker image, and the "Gaps against the brief" table brought
       up to date.
@@ -414,7 +415,8 @@ beyond one test app. Everything else on this roadmap can follow v1.0.
 
 **Ship it**
 
-- [ ] **P10-06** Supported OpenCode versions tested in CI.
+- [x] **P10-06** One pinned OpenCode version per release (1.19.6), always
+      the bundled binary.
 - [ ] **P10-07** Release basics: `1.0.0`, tag, CHANGELOG, published image,
       up-to-date gaps table.
 
@@ -426,6 +428,6 @@ coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 
 In v1.0 checklist order:
 
-1. **P10-06** OpenCode 1.x and 2.x in CI.
-2. **P1-08** Second benchmark case.
-3. **P10-07** Release v1.0.0.
+1. **P1-08** Second benchmark case (also re-runs the shop baseline on
+   OpenCode 1.19.6).
+2. **P10-07** Release v1.0.0.
