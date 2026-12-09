@@ -18,10 +18,11 @@ import { baseReader } from '../src/core/baseFiles.js';
 import { maskSecrets } from '../src/core/secrets.js';
 import { buildReport, renderMarkdown } from '../src/core/report.js';
 import { runUnits } from '../src/core/reviewer.js';
-import { matchReport } from './eval/match.js';
+import { matchReport, checkCweClasses } from './eval/match.js';
 import { scoreRun, aggregate } from './eval/metrics.js';
 import { writeResults, formatTable } from './eval/results.js';
-import { demotedFindings } from './eval/run.js';
+import { demotedFindings, scoreRuns, trimFinding } from './eval/run.js';
+import { rescore } from './eval/rescore.js';
 import { refineFindings } from '../src/core/refine.js';
 import { applySuppressions, headLine, normalizeCode, parseBaseline, parseIgnores, writeBaseline } from '../src/core/suppress.js';
 import { deflateRawSync } from 'node:zlib';
@@ -2091,14 +2092,14 @@ test('matchReport: only qualifying findings count', () => {
     find('a.js', 11, { severity: 'minor' }),       // gate: severity
     find('a.js', 11, { category: 'style' }),       // gate: category
     find('a.js', null),                            // gate: null line
-  ], GT);
+  ], GT, { claims: false });
   assert.deepEqual(m.caughtVulnIds, ['B1']);
   assert.equal(m.qualifyingCount, 1);
   assert.equal(m.hits, 1);
 });
 
 test('matchReport: window, nearest-vuln dedupe, false alarms', () => {
-  const m = matchReport([find('a.js', 12), find('a.js', 50), find('b.js', 7)], GT);
+  const m = matchReport([find('a.js', 12), find('a.js', 50), find('b.js', 7)], GT, { claims: false });
   // line 12 is in range of both B1[10,12] and B1b[11,19]; nearest is B1 — counted once
   assert.deepEqual(m.caughtVulnIds.sort(), ['B1', 'B2']);
   assert.equal(m.hits, 2);
@@ -2107,10 +2108,182 @@ test('matchReport: window, nearest-vuln dedupe, false alarms', () => {
 });
 
 test('matchReport: decoy hit uses fixedLines on the fixed version', () => {
-  assert.deepEqual(matchReport([find('a.js', 30)], GT, { version: 'vulnerable' }).decoyHitIds, ['D1']);
-  assert.deepEqual(matchReport([find('a.js', 28)], GT, { version: 'fixed' }).decoyHitIds, ['D1']);
-  const m = matchReport([find('a.js', 30)], GT);
+  assert.deepEqual(matchReport([find('a.js', 30)], GT, { version: 'vulnerable', claims: false }).decoyHitIds, ['D1']);
+  assert.deepEqual(matchReport([find('a.js', 28)], GT, { version: 'fixed', claims: false }).decoyHitIds, ['D1']);
+  const m = matchReport([find('a.js', 30)], GT, { claims: false });
   assert.equal(m.falseAlarms[0].decoy, 'D1');      // decoy hit is also a false alarm
+});
+
+// --- P1-09 eval: the claim must fit the bug ---
+const CLAIM_GT = {
+  vulnerabilities: [
+    { id: 'S20', class: 'business-logic', cwe: 'CWE-841', rule: 'R9', locations: [{ file: 'o.js', lines: [150, 153] }] },
+    { id: 'S04', class: 'access-control', cwe: 'CWE-862', rule: 'R3', locations: [{ file: 'o.js', lines: [157, 158] }] },
+    { id: 'S11', class: 'injection', cwe: 'CWE-89', locations: [{ file: 'p.js', lines: [20, 20] }] },
+    { id: 'C1', class: 'chain', rule: 'R4, R5', locations: [{ file: 'q.js', lines: [5, 5] }] },
+  ],
+  decoys: [{ id: 'D1', locations: [{ file: 'o.js', lines: [149, 149] }] }],
+};
+const CWE = JSON.parse(readFileSync('benchmark/cwe-classes.json', 'utf8'));
+const claim = (file, line, over) => find(file, line, { rule: null, cwe: null, ...over });
+const opts = { cweClasses: CWE };
+
+test("matchReport: a wrong rule on a bug's line is a false alarm", () => {
+  const m = matchReport([claim('o.js', 152, { rule: 'R3' })], CLAIM_GT, opts);
+  assert.deepEqual(m.caughtVulnIds, []);
+  assert.equal(m.hits, 0);
+  assert.equal(m.qualifyingCount, 1);
+  assert.equal(m.falseAlarms[0].rejectedFrom, 'S20');
+  assert.equal(m.falseAlarms[0].rejectReason, 'rule R3 ≠ R9');
+});
+
+test("matchReport: the bug's rule credits a finding whatever its CWE", () => {
+  assert.deepEqual(matchReport([claim('o.js', 151, { rule: 'R9', cwe: 'CWE-89' })], CLAIM_GT, opts).caughtVulnIds, ['S20']);
+});
+
+test('matchReport: without a bug rule the CWE class decides', () => {
+  assert.deepEqual(matchReport([claim('p.js', 20, { rule: 'R2', cwe: 'CWE-943' })], CLAIM_GT, opts).caughtVulnIds, ['S11']);
+  const m = matchReport([claim('p.js', 20, { cwe: 'CWE-400' })], CLAIM_GT, opts);
+  assert.deepEqual(m.caughtVulnIds, []);
+  assert.equal(m.falseAlarms[0].rejectReason, 'CWE-400 not in injection');
+});
+
+test('matchReport: a finding with no rule and no CWE does not fit', () => {
+  const m = matchReport([claim('o.js', 151, {})], CLAIM_GT, opts);
+  assert.deepEqual(m.caughtVulnIds, []);
+  assert.equal(m.falseAlarms[0].rejectReason, 'no rule or CWE');
+});
+
+test('matchReport: the nearest bug that fits is credited', () => {
+  assert.deepEqual(matchReport([claim('o.js', 155, { rule: 'R3' })], CLAIM_GT, opts).caughtVulnIds, ['S04']);
+  const m = matchReport([claim('o.js', 154, { rule: 'R12' })], CLAIM_GT, opts);
+  assert.deepEqual(m.caughtVulnIds, []);
+  assert.equal(m.falseAlarms[0].rejectedFrom, 'S20');
+});
+
+test('matchReport: a chain bug is credited from any of its rules', () => {
+  assert.deepEqual(matchReport([claim('q.js', 5, { rule: 'R5' })], CLAIM_GT, opts).caughtVulnIds, ['C1']);
+});
+
+test('matchReport: loosely written rules and CWEs are parsed', () => {
+  const caught = (f) => matchReport([f], CLAIM_GT, opts).caughtVulnIds;
+  assert.deepEqual(caught(claim('o.js', 151, { rule: 'r9 (shipping)' })), ['S20']);
+  assert.deepEqual(caught(claim('o.js', 151, { rule: 'R3, R9' })), ['S20']);
+  assert.deepEqual(caught(claim('p.js', 20, { cwe: 'CWE-89: SQL Injection' })), ['S11']);
+  assert.deepEqual(caught(claim('p.js', 20, { cwe: 89 })), ['S11']);
+  assert.deepEqual(caught(claim('p.js', 20, { cwe: 'A03:2021 CWE-89' })), ['S11']);
+  assert.deepEqual(caught(claim('p.js', 20, { cwe: 'API8:2023 / cwe_89' })), ['S11']);
+});
+
+test('matchReport: a rejected finding on a decoy keeps both', () => {
+  const m = matchReport([claim('o.js', 149, { rule: 'R3' })], CLAIM_GT, opts);
+  assert.equal(m.falseAlarms[0].rejectedFrom, 'S20');
+  assert.equal(m.falseAlarms[0].decoy, 'D1');
+  assert.deepEqual(m.decoyHitIds, ['D1']);
+});
+
+test('matchReport: the fixed version uses the same claim check', () => {
+  const m = matchReport([claim('o.js', 152, { rule: 'R3' })], CLAIM_GT, { ...opts, version: 'fixed' });
+  assert.deepEqual(m.caughtVulnIds, []);
+  assert.equal(m.falseAlarms.length, 1);
+  assert.equal(m.falseAlarms[0].rejectedFrom, 'S20');
+});
+
+test('matchReport: claims: false matches on location alone', () => {
+  const m = matchReport([claim('o.js', 152, { rule: 'R3' }), claim('o.js', 400, {})], CLAIM_GT, { claims: false });
+  assert.deepEqual(m.caughtVulnIds, ['S20']);
+  assert.equal(m.falseAlarms[0].rejectedFrom, null);
+  assert.equal(m.falseAlarms[0].rejectReason, null);
+});
+
+test('checkCweClasses names every class missing from the table', () => {
+  assert.throws(() => checkCweClasses({ vulnerabilities: [{ class: 'xss' }, { class: 'csrf' }, { class: 'ssrf' }] }, CWE), /no entry for class: csrf, xss/);
+  checkCweClasses(JSON.parse(readFileSync('benchmark/cases/shop/ground-truth.json', 'utf8')), CWE);
+});
+
+test('demotedFindings names a bug only when the claim fits', () => {
+  const f = (rule) => ({ ...claim('o.js', 151, { rule }), status: 'not_reproduced' });
+  const run = (rule) => demotedFindings([f(rule)], CLAIM_GT, { window: 3, version: 'vulnerable', run: 1, cweClasses: CWE })[0].vuln;
+  assert.equal(run('R3'), null);
+  assert.equal(run('R9'), 'S20');
+});
+
+// --- P1-09 eval: saved findings and re-scoring ---
+const scanReport = (findings) => ({ findings, meta: { reviewedFiles: ['o.js', 'p.js'], truncatedFiles: [] }, usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.01 } });
+const wrongClaim = () => ({ ...claim('o.js', 152, { rule: 'R3' }), status: 'lead' });
+const handScans = () => [
+  { timeMs: 100, vulnerable: scanReport([wrongClaim(), { ...claim('p.js', 20, { cwe: 'CWE-89' }), status: 'confirmed' }]), fixed: scanReport([wrongClaim()]) },
+  { timeMs: 120, vulnerable: scanReport([wrongClaim(), { ...claim('p.js', 30, { cwe: 'CWE-89' }), status: 'not_reproduced', checkedReason: 'r' }]), fixed: scanReport([]) },
+];
+const savedResults = (claims = true) => JSON.parse(JSON.stringify({
+  case: 'tiny', generatedAt: '2026-12-08T00:00:00.000Z', model: 'm', runs: 2, window: 3,
+  ...scoreRuns(handScans(), CLAIM_GT, { window: 3, cweClasses: CWE, claims }),
+  findings: handScans(),
+}));
+
+test('scoreRuns counts rejected findings per bug on the vulnerable version', () => {
+  const scored = scoreRuns(handScans(), CLAIM_GT, { window: 3, cweClasses: CWE });
+  assert.deepEqual(scored.rejected, { S20: 2 });
+});
+
+test('trimFinding keeps only the scored fields', () => {
+  const trimmed = trimFinding({ ...claim('o.js', 1, { rule: 'R1', cwe: 'CWE-1' }), status: 'lead', checkedReason: 'r', id: 'x', evidence: 'e' });
+  assert.deepEqual(Object.keys(trimmed).sort(), ['category', 'checkedReason', 'cwe', 'file', 'line', 'message', 'rule', 'severity', 'status']);
+});
+
+test('rescore reproduces the numbers of the run that saved the findings', () => {
+  const saved = savedResults();
+  const again = JSON.parse(JSON.stringify(rescore(saved, CLAIM_GT, { cweClasses: CWE })));
+  for (const key of ['aggregate', 'perVuln', 'falseAlarms', 'demoted', 'rejected']) assert.deepEqual(again[key], saved[key], key);
+  assert.equal(again.matcher, 'claim');
+  assert.equal(again.generatedAt, saved.generatedAt);
+  assert.ok(again.rescoredAt);
+});
+
+test('rescore --location-only credits the wrong claim again', () => {
+  const claimAware = rescore(savedResults(), CLAIM_GT, { cweClasses: CWE });
+  const location = rescore(savedResults(), CLAIM_GT, { cweClasses: CWE, claims: false });
+  assert.ok(location.aggregate.recall.mean > claimAware.aggregate.recall.mean);
+  assert.equal(location.matcher, 'location');
+  assert.deepEqual(location.rejected, {});
+});
+
+test('rescore refuses a results file without saved findings', (t) => {
+  assert.throws(() => rescore({ case: 'shop' }, CLAIM_GT, { cweClasses: CWE }), /cannot be re-scored/);
+  const root = mkdtempSync(path.join(os.tmpdir(), 'rescore-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const old = path.join(root, 'old.json');
+  writeFileSync(old, readFileSync('benchmark/eval-results/2026-12-04T16-45-19-199Z.json'));
+  const run = spawnSync(process.execPath, ['scripts/eval/rescore.js', old, '--out', path.join(root, 'out')], { encoding: 'utf8' });
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes(old));
+  assert.throws(() => statSync(path.join(root, 'out')), { code: 'ENOENT' });
+});
+
+test('rescore --out never overwrites the snapshot it re-scores or latest.json', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'rescore-out-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const caseDir = path.join(root, 'tiny');
+  mkdirSync(caseDir);
+  writeFileSync(path.join(caseDir, 'ground-truth.json'), JSON.stringify(CLAIM_GT));
+  const saved = savedResults();
+  const { history, latest } = writeResults(root, saved);
+  const before = [readFileSync(history, 'utf8'), readFileSync(latest, 'utf8')];
+  const run = spawnSync(process.execPath, ['scripts/eval/rescore.js', history, '--location-only', '--case-dir', caseDir, '--out', root], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual([readFileSync(history, 'utf8'), readFileSync(latest, 'utf8')], before);
+  const written = readdirSync(root).filter((f) => f.endsWith('.json') && f !== path.basename(history) && f !== 'latest.json');
+  assert.equal(written.length, 1);
+  assert.equal(JSON.parse(readFileSync(path.join(root, written[0]), 'utf8')).matcher, 'location');
+});
+
+test('formatTable shows the matcher and rejections', () => {
+  const base = savedResults();
+  assert.match(formatTable({ ...base, matcher: 'claim', rejected: { 'SHOP-20': 3, 'SHOP-04': 1 } }), /Matcher: {7}claim \(rejected on a bug's line: SHOP-04 ×1, SHOP-20 ×3\)/);
+  assert.match(formatTable({ ...base, matcher: 'claim', rejected: {} }), /Matcher: {7}claim \(none rejected\)/);
+  assert.match(formatTable({ ...base, matcher: 'location' }), /Matcher: {7}location only/);
+  const { matcher, ...legacy } = base;
+  assert.doesNotMatch(formatTable(legacy), /Matcher:/);
 });
 
 // --- P1-03 eval: metrics + aggregation (Task 2) ---
@@ -2179,7 +2352,7 @@ test('eval harness scores a case blind, deterministically, with no key', { timeo
   }
   writeFileSync(path.join(caseDir, 'ground-truth.json'), JSON.stringify({
     case: 'tiny', fixed: 'fixed', vulnerable: 'vulnerable', rules: 'none',
-    vulnerabilities: [{ id: 'T1', title: 't', class: 'access-control', difficulty: 'basic', description: 'x', locations: [{ file: 'a.js', lines: [3, 3] }] }],
+    vulnerabilities: [{ id: 'T1', title: 't', class: 'access-control', cwe: 'CWE-639', difficulty: 'basic', description: 'x', locations: [{ file: 'a.js', lines: [3, 3] }] }],
     decoys: [{ id: 'TD1', title: 'd', locations: [{ file: 'a.js', lines: [8, 8] }] }],
   }));
   const bin = path.join(root, 'bin');
@@ -2192,7 +2365,7 @@ if (/ground-truth/.test(prompt)) { require('node:fs').writeFileSync(process.env.
 const emit = (type, part) => console.log(JSON.stringify({ type, part }));
 emit('step_finish', { id: 'a', reason: 'stop', cost: 0.001, tokens: { input: 50, output: 10, reasoning: 0, cache: { read: 0, write: 0 } } });
 emit('text', { text: JSON.stringify({ findings: [
-  { file: 'a.js', line: 3, severity: 'major', category: 'security', message: 'bug', suggestion: '' },
+  { file: 'a.js', line: 3, severity: 'major', category: 'security', message: 'bug', suggestion: '', cwe: 'CWE-639' },
   { file: 'a.js', line: 8, severity: 'major', category: 'security', message: 'decoy', suggestion: '' },
 ] }) });
 `, { mode: 0o755 });
@@ -2286,8 +2459,8 @@ test('the gate ignores not_reproduced/not_testable but unverified or legacy find
 test('eval matcher does not credit a not_reproduced finding as a hit', () => {
   const gt = { vulnerabilities: [{ id: 'B1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [1, 1] }] }], decoys: [] };
   const f = (over) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', ...over });
-  assert.deepEqual(matchReport([f({ status: 'not_reproduced' })], gt).caughtVulnIds, []);
-  assert.deepEqual(matchReport([f({ status: 'blocking' })], gt).caughtVulnIds, ['B1']); // legacy snapshot
+  assert.deepEqual(matchReport([f({ status: 'not_reproduced' })], gt, { claims: false }).caughtVulnIds, []);
+  assert.deepEqual(matchReport([f({ status: 'blocking' })], gt, { claims: false }).caughtVulnIds, ['B1']); // legacy snapshot
 });
 
 const FP = (o) => ({ file: 'a.js', line: 10, severity: 'major', category: 'security', message: 'm', suggestion: '', status: 'lead', ...o });
@@ -2474,7 +2647,7 @@ test('demotedFindings lists not_reproduced findings and the bug each would have 
     { file: 'b.js', line: 1, severity: 'major', category: 'security', message: 'noise', status: 'not_reproduced' },
     { file: 'a.js', line: 11, severity: 'major', category: 'security', message: 'kept', status: 'confirmed' },
   ];
-  const demoted = demotedFindings(findings, gt, { window: 3, version: 'vulnerable', run: 2 });
+  const demoted = demotedFindings(findings, gt, { window: 3, version: 'vulnerable', run: 2, claims: false });
   assert.deepEqual(demoted.map((d) => [d.message, d.vuln, d.run, d.reason]), [['lost', 'B1', 2, 'r'], ['noise', null, 2, null]]);
 });
 
@@ -2619,8 +2792,8 @@ test('report gate uses blocksGate: default blocks lead not not_reproduced; stric
 test('eval matcher credits via blocksGate (not_reproduced is not a hit, lead is)', () => {
   const gt = { vulnerabilities: [{ id: 'B1', class: 'access-control', difficulty: 'basic', locations: [{ file: 'a.js', lines: [1, 1] }] }], decoys: [] };
   const f = (status) => ({ file: 'a.js', line: 1, severity: 'major', category: 'security', message: 'm', status });
-  assert.deepEqual(matchReport([f('lead')], gt).caughtVulnIds, ['B1']);
-  assert.deepEqual(matchReport([f('not_reproduced')], gt).caughtVulnIds, []);
+  assert.deepEqual(matchReport([f('lead')], gt, { claims: false }).caughtVulnIds, ['B1']);
+  assert.deepEqual(matchReport([f('not_reproduced')], gt, { claims: false }).caughtVulnIds, []);
 });
 
 test('parseIgnores reads trailing and line-above markers with category and reason', () => {

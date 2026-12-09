@@ -186,7 +186,7 @@ finding model and coverage data to build on.
 - [ ] **P1-08** At least one large real-world repository with planted bugs,
       to measure coverage, cost and time where the context window matters
       (§3.1, §6).
-- [ ] **P1-09** Matcher credits a finding only when its claim fits the bug
+- [x] **P1-09** Matcher credits a finding only when its claim fits the bug
       (class or cited rule), not by location alone: a wrong finding on a
       bug's line currently counts as a catch (SHOP-20, SHOP-04 in #50).
 
@@ -408,7 +408,7 @@ beyond one test app. Everything else on this roadmap can follow v1.0.
 
 **Trust the numbers**
 
-- [ ] **P1-09** Matcher credits findings by claim, not location alone.
+- [x] **P1-09** Matcher credits findings by claim, not location alone.
 - [ ] **P1-08** A second, larger benchmark case, so precision and recall are
       not measured on one app only.
 
@@ -426,7 +426,6 @@ coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 
 In v1.0 checklist order:
 
-1. **P1-09** Claim-aware matcher, then re-score the shop runs.
-2. **P10-06** OpenCode 1.x and 2.x in CI.
-3. **P1-08** Second benchmark case.
-4. **P10-07** Release v1.0.0.
+1. **P10-06** OpenCode 1.x and 2.x in CI.
+2. **P1-08** Second benchmark case.
+3. **P10-07** Release v1.0.0.

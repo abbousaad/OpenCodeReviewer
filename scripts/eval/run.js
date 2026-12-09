@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../../src/core/config.js';
-import { matchReport, DEFAULT_WINDOW } from './match.js';
+import { matchReport, checkCweClasses, DEFAULT_WINDOW } from './match.js';
 import { scoreRun, aggregate } from './metrics.js';
 import { writeResults, formatTable } from './results.js';
 import { scanCaseVersion } from './scan-case.js';
@@ -36,50 +36,95 @@ function parseArgs(argv) {
  * Findings the checking pass marked not_reproduced, with the planted bug each
  * would have caught (`vuln`), to tell a correct demotion from a lost catch.
  */
-export function demotedFindings(findings, gt, { window, version, run }) {
+export function demotedFindings(findings, gt, { window, version, run, cweClasses, claims }) {
   return findings.filter((f) => f.status === 'not_reproduced').map((f) => {
-    const [vuln = null] = matchReport([{ ...f, status: 'lead' }], gt, { window, version }).caughtVulnIds;
+    const [vuln = null] = matchReport([{ ...f, status: 'lead' }], gt, { window, version, cweClasses, claims }).caughtVulnIds;
     return { run, version, file: f.file, line: f.line, severity: f.severity, message: f.message, reason: f.checkedReason ?? null, vuln };
   });
 }
 
-export async function runEval({ caseDir, runs = 1, config, window = DEFAULT_WINDOW, outDir }) {
-  const gt = JSON.parse(fs.readFileSync(path.join(caseDir, 'ground-truth.json'), 'utf8'));
-  const vulnerableDir = path.join(caseDir, gt.vulnerable || 'vulnerable');
-  const fixedDir = path.join(caseDir, gt.fixed || 'fixed');
+/** The shared CWE-to-class table the claim check uses. */
+export function loadCweClasses() {
+  return JSON.parse(fs.readFileSync(path.join(ROOT, 'benchmark', 'cwe-classes.json'), 'utf8'));
+}
 
+const SCORED_FIELDS = ['file', 'line', 'severity', 'category', 'status', 'rule', 'cwe', 'message', 'checkedReason'];
+
+/** A finding cut down to what scoring reads, for saving with the results. */
+export function trimFinding(f) {
+  return Object.fromEntries(SCORED_FIELDS.map((k) => [k, f[k] ?? null]));
+}
+
+/**
+ * Score scanned runs against ground truth. Pure, so a saved results file can
+ * be re-scored. `scans` is [{ timeMs, vulnerable: report, fixed: report }].
+ * `rejected` counts, per bug, vulnerable-version findings near it whose claim did not fit.
+ */
+export function scoreRuns(scans, gt, { window, cweClasses, claims = true }) {
   const runMetrics = [];
   const falseAlarms = [];
   const demoted = [];
+  const rejected = {};
+  scans.forEach((scan, i) => {
+    const run = i + 1;
+    const match = (version) => matchReport(scan[version].findings, gt, { window, version, cweClasses, claims });
+    const vulnMatch = match('vulnerable');
+    const fixedMatch = match('fixed');
+    runMetrics.push(scoreRun({
+      vulnMatch, fixedMatch, groundTruth: gt,
+      vulnReport: scan.vulnerable, fixedReport: scan.fixed, timeMs: scan.timeMs,
+    }));
+    for (const fa of vulnMatch.falseAlarms) {
+      falseAlarms.push({ run, version: 'vulnerable', ...fa });
+      if (fa.rejectedFrom) rejected[fa.rejectedFrom] = (rejected[fa.rejectedFrom] || 0) + 1;
+    }
+    for (const fa of fixedMatch.falseAlarms) falseAlarms.push({ run, version: 'fixed', ...fa });
+    for (const version of ['vulnerable', 'fixed']) {
+      demoted.push(...demotedFindings(scan[version].findings, gt, { window, version, run, cweClasses, claims }));
+    }
+  });
+
+  const agg = aggregate(runMetrics);
+  return {
+    matcher: claims ? 'claim' : 'location',
+    aggregate: agg,
+    perVuln: agg.perVuln,
+    falseAlarms,
+    demoted,
+    rejected: Object.fromEntries(Object.entries(rejected).sort(([a], [b]) => (a < b ? -1 : 1))),
+    perRun: runMetrics.map((r) => ({ recall: r.recall, precision: r.precision, costUsd: r.costUsd, timeMs: r.timeMs })),
+  };
+}
+
+// What a saved run keeps of a scan report: trimmed findings, coverage and usage.
+const savedReport = (report) => ({
+  findings: report.findings.map(trimFinding),
+  meta: { reviewedFiles: report.meta.reviewedFiles, truncatedFiles: report.meta.truncatedFiles },
+  usage: report.usage,
+});
+
+export async function runEval({ caseDir, runs = 1, config, window = DEFAULT_WINDOW, outDir }) {
+  const gt = JSON.parse(fs.readFileSync(path.join(caseDir, 'ground-truth.json'), 'utf8'));
+  const cweClasses = loadCweClasses();
+  checkCweClasses(gt, cweClasses);
+  const vulnerableDir = path.join(caseDir, gt.vulnerable || 'vulnerable');
+  const fixedDir = path.join(caseDir, gt.fixed || 'fixed');
+
+  const scans = [];
   for (let i = 0; i < runs; i += 1) {
     const v = await scanCaseVersion(vulnerableDir, { config });
     const f = await scanCaseVersion(fixedDir, { config });
-    const vulnMatch = matchReport(v.report.findings, gt, { window, version: 'vulnerable' });
-    const fixedMatch = matchReport(f.report.findings, gt, { window, version: 'fixed' });
-    runMetrics.push(scoreRun({
-      vulnMatch, fixedMatch, groundTruth: gt,
-      vulnReport: v.report, fixedReport: f.report, timeMs: v.timeMs + f.timeMs,
-    }));
-    const run = i + 1;
-    for (const fa of vulnMatch.falseAlarms) falseAlarms.push({ run, version: 'vulnerable', ...fa });
-    for (const fa of fixedMatch.falseAlarms) falseAlarms.push({ run, version: 'fixed', ...fa });
-    for (const [version, report] of [['vulnerable', v.report], ['fixed', f.report]]) {
-      demoted.push(...demotedFindings(report.findings, gt, { window, version, run }));
-    }
+    scans.push({ timeMs: v.timeMs + f.timeMs, vulnerable: savedReport(v.report), fixed: savedReport(f.report) });
   }
 
-  const agg = aggregate(runMetrics);
   const results = {
     case: gt.case,
     generatedAt: new Date().toISOString(),
     model: config.model,
     runs,
     window,
-    aggregate: agg,
-    perVuln: agg.perVuln,
-    falseAlarms,
-    demoted,
-    perRun: runMetrics.map((r) => ({ recall: r.recall, precision: r.precision, costUsd: r.costUsd, timeMs: r.timeMs })),
+    ...scoreRuns(scans, gt, { window, cweClasses }),
+    findings: scans,
   };
   if (outDir) writeResults(outDir, results);
   return results;
