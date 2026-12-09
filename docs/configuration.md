@@ -139,6 +139,7 @@ flagged line is read from the head commit (see [CI mode](ci.md#suppressions)).
 | `GIT_ALLOWED_HOSTS` | Hosts allowed for Git URL repositories | `github.com,gitlab.com,bitbucket.org` |
 | `MAX_UPLOAD_MB`, `MAX_UPLOAD_FILES`, `MAX_UPLOAD_FILE_MB` | Upload limits | `200`, `20000`, `2` |
 | `OPENCODE_CONFIG` | OpenCode config file | `opencode.json` in the reviewer |
+| `OPENCODE_BIN` | OpenCode binary to run instead of the bundled one | the `opencode-ai` dependency (1.19.6) |
 
 ## Development
 
@@ -155,8 +156,9 @@ mock tests require Git and a local loopback port, and use no model credentials.
 ### Local dev (without Docker)
 
 Requires Node ≥ 22. `npm install` installs the OpenCode CLI version pinned in
-`package-lock.json`, and `npm start` uses it. Other commands use the `opencode`
-CLI on PATH.
+`package-lock.json`. OpenCodeReviewer runs the OpenCode it ships with (1.19.6);
+a newer OpenCode comes with a new release. Every command uses it; an `opencode`
+on PATH is ignored.
 
 ```bash
 npm install
