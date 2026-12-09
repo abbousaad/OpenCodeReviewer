@@ -11,7 +11,7 @@ an exit code that can fail the pipeline.
 docker run --rm \
   -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
   -v "$PWD":/repo -w /repo \
-  opencodereviewer opencodereviewer ci /repo
+  ghcr.io/abbousaad/opencodereviewer:1.0.0 opencodereviewer ci /repo
 ```
 
 Exits `0` for a completed review that passes the severity gate and `1` when a
@@ -151,15 +151,15 @@ off and the report says so.
 
 ## Pipeline examples
 
-Both examples use `opencodereviewer:latest`. Build the image and push it to a
-registry your runners can pull from, then use that image name.
+Both examples use the published image `ghcr.io/abbousaad/opencodereviewer:1.0.0`. To run your own build
+instead, push it to a registry your runners can pull from and use that name.
 
 ## GitLab CI (`.gitlab-ci.yml`)
 
 ```yaml
 ai_code_review:
   stage: test
-  image: opencodereviewer:latest
+  image: ghcr.io/abbousaad/opencodereviewer:1.0.0
   variables:
     GIT_DEPTH: "0"            # full history so diffs resolve
     SEVERITY_GATE: "major"
@@ -181,7 +181,7 @@ only from it:
 ```yaml
 nightly_full_scan:
   stage: test
-  image: opencodereviewer:latest
+  image: ghcr.io/abbousaad/opencodereviewer:1.0.0
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
   variables:
@@ -204,7 +204,7 @@ jobs:
   review:
     runs-on: ubuntu-latest
     container:
-      image: opencodereviewer:latest
+      image: ghcr.io/abbousaad/opencodereviewer:1.0.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }

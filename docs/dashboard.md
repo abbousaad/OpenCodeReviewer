@@ -12,7 +12,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
   -e DEEPSEEK_API_KEY="$DEEPSEEK_API_KEY" \
   -v ocr-data:/data \
   -v "$PWD":/repo:ro \
-  opencodereviewer
+  ghcr.io/abbousaad/opencodereviewer:1.0.0
 ```
 
 Open http://127.0.0.1:3000 and sign in as `ocr-admin` with the password

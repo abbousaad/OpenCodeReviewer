@@ -3107,3 +3107,101 @@ test('a missing OpenCode binary says to run npm install and is not retryable', a
     if (saved === undefined) delete process.env.OPENCODE_BIN; else process.env.OPENCODE_BIN = saved;
   }
 });
+
+// A temp git repo for scripts/release-image.sh, with a fake `docker` that logs its arguments.
+function releaseRepo(t, { tag = true, dirty = false, untracked = false, laterCommit = false, dockerExit = 0 } = {}) {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'release-image-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'repo');
+  const bin = path.join(root, 'bin');
+  const log = path.join(root, 'docker.log');
+  mkdirSync(path.join(repo, 'sub'), { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'docker'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\nexit ${dockerExit}\n`, { mode: 0o755 });
+  writeFileSync(path.join(repo, 'package.json'), '{"version":"1.0.0"}\n');
+  writeFileSync(path.join(repo, 'sub', 'a.txt'), 'a\n');
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo });
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-qm', 'init');
+  if (tag) git('tag', '-a', 'v1.0.0', '-m', 'v1.0.0');
+  if (laterCommit) git('commit', '-q', '--allow-empty', '-m', 'later');
+  if (dirty) writeFileSync(path.join(repo, 'sub', 'a.txt'), 'changed\n');
+  if (untracked) writeFileSync(path.join(repo, 'new.txt'), 'x\n');
+  const run = spawnSync('bash', [path.resolve('scripts/release-image.sh')], {
+    cwd: path.join(repo, 'sub'),
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    encoding: 'utf8',
+  });
+  return { run, repo, docker: existsSync(log) ? readFileSync(log, 'utf8') : null };
+}
+
+test('release-image refuses a dirty tree', (t) => {
+  const { run, docker } = releaseRepo(t, { dirty: true });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /clean/);
+  assert.equal(docker, null);
+});
+
+test('release-image refuses untracked files', (t) => {
+  const { run, docker } = releaseRepo(t, { untracked: true });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /clean/);
+  assert.equal(docker, null);
+});
+
+test('release-image refuses when HEAD is not v1.0.0', (t) => {
+  const { run, docker } = releaseRepo(t, { tag: false });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /v1\.0\.0/);
+  assert.equal(docker, null);
+});
+
+test('release-image refuses a v1.0.0 tag on another commit', (t) => {
+  const { run, docker } = releaseRepo(t, { laterCommit: true });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /v1\.0\.0/);
+  assert.equal(docker, null);
+});
+
+test('release-image builds both platforms and pushes both tags', (t) => {
+  const { run, repo, docker } = releaseRepo(t);
+  assert.equal(run.status, 0, run.stderr);
+  for (const part of ['buildx build', '--platform linux/amd64,linux/arm64',
+    '-t ghcr.io/abbousaad/opencodereviewer:1.0.0', '-t ghcr.io/abbousaad/opencodereviewer:latest', '--push']) {
+    assert.ok(docker.includes(part), part);
+  }
+  assert.equal(docker.trim().split(' ').at(-1), repo);
+  assert.match(run.stdout, /Pushed/);
+});
+
+test('release-image fails when docker fails', (t) => {
+  const { run } = releaseRepo(t, { dockerExit: 1 });
+  assert.equal(run.status, 1);
+  assert.doesNotMatch(run.stdout, /pushed/i);
+});
+
+test('the CHANGELOG top entry and the README image match package.json', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.equal(version, '1.0.0');
+  assert.equal(readFileSync('CHANGELOG.md', 'utf8').match(/^## \[(\d+\.\d+\.\d+)\]/m)?.[1], version);
+  assert.ok(readFileSync('README.md', 'utf8').includes(`ghcr.io/abbousaad/opencodereviewer:${version}`));
+});
+
+test('release-image refuses to run outside a git repository', (t) => {
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'release-nogit-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, 'bin');
+  const log = path.join(root, 'docker.log');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'docker'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\n`, { mode: 0o755 });
+  writeFileSync(path.join(root, 'package.json'), '{"version":"1.0.0"}\n');
+  const run = spawnSync('bash', [path.resolve('scripts/release-image.sh')], {
+    cwd: root,
+    env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GIT_CEILING_DIRECTORIES: path.dirname(root) },
+    encoding: 'utf8',
+  });
+  assert.notEqual(run.status, 0);
+  assert.equal(existsSync(log), false);
+  assert.doesNotMatch(run.stdout, /pushed/i);
+});

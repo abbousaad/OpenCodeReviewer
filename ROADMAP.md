@@ -87,15 +87,15 @@ picked up, before the branch.
 
 | Brief | Gap today |
 | --- | --- |
-| §3.1 Coverage | No per-file record of reviewed / skipped (with reason) / failed. Batching now groups import-connected JS/TS files into one batch *(P3-01)*, but non-JS languages and call/route relationships still rely on folder adjacency. No syntax-aware splitting, no full code graph, no entry-point map, no layered passes, no shared memory between batches, no budget stop. |
-| §3.1 Written guarantees | No drafting of `BUSINESS_LOGIC.md` when it is missing; rules are free text, not numbered guarantees. |
-| §3.2 Threat model | No threat model document. Secret masking is pattern-based (P4-03). No "repository text is data" rule tested against prompt-injection samples. Verdicts are not tamper-protected. |
-| §3.3 Multi-agent | One prompt per batch. No planner, specialist reviewers, verifier, or skills by surface and family. |
-| §3.4 Live validation | None. Every finding is a model opinion; there is no proof test, sandbox, browser or API agent, and no lead / confirmed distinction. |
-| §3.5 False positives | Not measured. No AI triage, no per-file verdict cache. |
+| §3.1 Coverage | No per-file record of reviewed / skipped (with reason) / failed *(P3-02)*. Import-connected JS/TS files share a batch *(P3-01)*, but non-JS languages and call/route relationships still rely on folder adjacency. No syntax-aware splitting, no full code graph, no entry-point map, no layered passes, no shared memory between batches, no budget stop. |
+| §3.1 Written guarantees | Rules are numbered (R1, R2 …) and findings name the rule they break *(P2-02)*, but nothing drafts `BUSINESS_LOGIC.md` when it is missing. |
+| §3.2 Threat model | No threat model document. Rules and settings come from the target branch in CI *(P4-02)* and secret masking is pattern-based *(P4-03)*, but no "repository text is data" rule is tested against prompt-injection samples *(P4-04)*, OpenCode runs from the app folder *(P4-05)*, and verdicts are not tamper-protected *(P4-06)*. |
+| §3.3 Multi-agent | One review prompt per batch plus a checking pass for major and critical findings *(P2-06)*. No planner, specialist reviewers, verifier, or skills by surface and family. |
+| §3.4 Live validation | None. Findings carry a status (`lead`, `confirmed` …) *(P2-07)*, but `confirmed` means the checking pass agreed, not that the bug was replayed: no proof test, sandbox, browser or API agent. |
+| §3.5 False positives | Measured by the eval on one benchmark app only *(P1-08 follows 1.0)*. Unconfirmed findings become leads *(P2-06)*, and suppressions and a baseline dismiss false alarms *(P2-11)*. No AI triage of scanner output, no per-file verdict cache. |
 | §3.6 Single pipeline step | No connectors for Semgrep, SCA, secret scanning or ZAP. No SARIF 2.1.0 / CycloneDX import or SARIF export. A single severity gate instead of a YAML policy. |
 | §3.7 Learning | No pattern memory, no anti-patterns, no poisoning defences. |
-| §6 Evaluation | No benchmark, no evaluation scripts, no baselines. |
+| §6 Evaluation | One benchmark case (the shop app, 21 planted bugs and 8 decoys), an eval harness with a claim-aware matcher, and baselines *(P1-02 to P1-04, P1-09)*. No second case yet *(P1-08)* and no comparison with other tools *(P1-06, P10-01)*. |
 | §7 Deliverables | No PR comments or GitHub Action wrapper; no thesis material in the repository. |
 
 ### Lessons from the first full review
@@ -388,8 +388,9 @@ sub-projects ②/③.
       reviewer always runs the bundled binary, and a newer OpenCode comes with
       a new release (2.x changed `run --format json` and silently broke cost
       tracking, #48).
-- [ ] **P10-07** Release basics: version `1.0.0`, a tag, a CHANGELOG, a
-      published Docker image, and the "Gaps against the brief" table brought
+- [x] **P10-07** Release basics: version `1.0.0`, a tag, a CHANGELOG, a
+      published Docker image (`ghcr.io/abbousaad/opencodereviewer`, pushed by
+      `npm run release:image`), and the "Gaps against the brief" table brought
       up to date.
 
 ## v1.0 release checklist
@@ -410,24 +411,21 @@ beyond one test app. Everything else on this roadmap can follow v1.0.
 **Trust the numbers**
 
 - [x] **P1-09** Matcher credits findings by claim, not location alone.
-- [ ] **P1-08** A second, larger benchmark case, so precision and recall are
-      not measured on one app only.
 
 **Ship it**
 
 - [x] **P10-06** One pinned OpenCode version per release (1.19.6), always
       the bundled binary.
-- [ ] **P10-07** Release basics: `1.0.0`, tag, CHANGELOG, published image,
+- [x] **P10-07** Release basics: `1.0.0`, tag, CHANGELOG, published image,
       up-to-date gaps table.
 
-Not needed for v1.0: SARIF and other integrations (P2-09, P2-10, P2-12), the
+Moved after v1.0: the second benchmark case (P1-08). Not needed for v1.0: SARIF and other integrations (P2-09, P2-10, P2-12), the
 coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 (Phase 7), memory (Phase 8), and tool comparisons (P1-06, P10-01).
 
 ## Next pull requests
 
-In v1.0 checklist order:
+After v1.0:
 
 1. **P1-08** Second benchmark case (also re-runs the shop baseline on
    OpenCode 1.19.6).
-2. **P10-07** Release v1.0.0.
