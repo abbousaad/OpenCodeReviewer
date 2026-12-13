@@ -131,6 +131,35 @@ fixes the cross-batch false positive above) are **done**; the quantitative
 baseline lives in `benchmark/eval-results/`. The finding-quality lessons
 (P2-01 to P2-06) remain the next focus, now measurable against that baseline.
 
+### Status after 1.0.0: the NodeGoat run
+
+Runs `261298f9` (`deepseek/deepseek-flash`) and `7ebcb836`
+(`deepseek/deepseek-v4-pro`), 2026-12-09, scanned OWASP NodeGoat
+(`c5cb68a`) with the published 1.0.0 image: 44 files in 8 batches, 39 and
+44 findings, no errors, about $0.10 and $0.22.
+
+- **CSRF was missed by both models.** NodeGoat has its `csrf()` middleware
+  commented out in `server.js` and forms that post without a token. Flash
+  named it only as an unverified lead in a batch summary; Pro reported none.
+- **Why:** the prompt sends "a control that may live in code not shown" to
+  the summary, not to findings; `server.js` (batch 3) and the routes that
+  change state (batches 1-2) were reviewed apart; and the views
+  (`app/views/*.html`) were never reviewed, since every reviewed file is
+  `.js`.
+- **The benchmark cannot see it:** the shop case has no CSRF bug and
+  `benchmark/cwe-classes.json` has no `csrf` class, so the 91.7% recall
+  says nothing about missing-control bugs.
+- **Other evidence issues:** some findings cite the wrong line (Pro puts the
+  HTTP listener at `server.js:111`, whose snippet is the commented CSRF
+  code), and the checker confirmed claims the source contradicts (missing
+  `httpOnly`, which `express-session` sets by default; XSS through a
+  `website` field rendered in an input value).
+
+Tracked in P1-08: a planted CSRF bug (cookie session, a form route with no
+token check, and a decoy route that checks one), used to measure three
+fixes: missing controls as findings when the code shown proves them, the
+app entry file sent with every route batch, and templates in scans.
+
 ## Plan
 
 The phases are ordered by dependency. Phase 0 and Phase 1 come first because
@@ -185,7 +214,8 @@ finding model and coverage data to build on.
       (#15), so the eval scripts can run whole-repo scans. Moved from P3-12.
 - [ ] **P1-08** At least one large real-world repository with planted bugs,
       to measure coverage, cost and time where the context window matters
-      (§3.1, §6).
+      (§3.1, §6). Includes a planted CSRF bug and its decoy, missed on
+      NodeGoat (see "Status after 1.0.0").
 - [x] **P1-09** Matcher credits a finding only when its claim fits the bug
       (class or cited rule), not by location alone: a wrong finding on a
       bug's line currently counts as a catch (SHOP-20, SHOP-04 in #50).
@@ -427,5 +457,5 @@ coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 
 After v1.0:
 
-1. **P1-08** Second benchmark case (also re-runs the shop baseline on
-   OpenCode 1.19.6).
+1. **P1-08** Second benchmark case with a planted CSRF bug (also re-runs
+   the shop baseline on OpenCode 1.19.6).
