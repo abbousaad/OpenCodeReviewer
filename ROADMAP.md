@@ -437,6 +437,10 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
       repository (left over from #18).
 - [x] **P9-07** Light/dark theme with a switch on every page, following the
       system preference and persisting the choice (#32).
+- [ ] **P9-08** Simpler dashboard and report: recent runs and a New review
+      button first, the gate result shown once, severity filters that
+      isolate one severity in a click, findings collapsed to title, file and
+      line, keyboard shortcuts, and layouts checked at narrow widths (#63).
 
 ### Phase 10: Evaluation and release (WP8, WP9, contributions 6–8)
 
