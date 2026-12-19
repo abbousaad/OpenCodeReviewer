@@ -5,8 +5,9 @@ This roadmap compares the current tool with the Master's final project brief,
 Codebases and Validating Business Logic Vulnerabilities*, and orders the
 remaining work. Section numbers (§) refer to the brief.
 
-Status as of 2026-11-29: `main` after P0-01. Items marked *(P0-01)* landed
-with the `feat/retry-and-pricing` merge.
+Status as of 2026-12-19: 1.0.0 released (tag `v1.0.0`, 2026-12-09; see
+`CHANGELOG.md`). Items marked with a task ID, for example *(P0-01)*, landed
+with that task.
 
 ## Tracking
 
@@ -44,8 +45,9 @@ picked up, before the branch.
   line, with `--path` to limit it to one folder *(P1-07)*.
 - Exit codes for pipelines: `0` pass, `1` gate failed, `2` bad config,
   `3` fatal or incomplete review.
-- Docker image with a pinned OpenCode CLI, GitLab and Gitea examples, CI on
-  Node 22/24/26, Dependabot.
+- Docker image published as `ghcr.io/abbousaad/opencodereviewer`, running
+  the OpenCode it ships with (1.19.6) *(P10-06, P10-07)*; GitLab and Gitea
+  examples, CI on Node 22/24/26, Dependabot.
 
 **Web application (§2)**
 
@@ -55,14 +57,30 @@ picked up, before the branch.
   extractor, shallow `https://` clone limited to allowed hosts.
 - Run queue, live progress over SSE, cancel, run history that survives
   restarts, retry of failed batches *(P0-01)*.
-- Findings grouped by file with filters, Markdown and JSON export.
+- Findings grouped by file with filters, Markdown and JSON export;
+  suppressed findings listed on the run page *(P2-11)*.
 - Settings page with write-only secrets and spend totals; model prices
   *(P0-01)*.
+- Light and dark themes *(P9-07)*.
+
+**Finding quality (§3.4, §3.5, first steps)**
+
+- Security and business-rule findings only by default; test files do not
+  count toward the gate; duplicates on nearby lines are merged *(P2-01,
+  P2-03, P2-04)*.
+- Findings carry `id`, `cwe`, `owasp`, `cvss`, `rule`, `evidence`, `status`
+  and `proof` *(P2-07)*.
+- A checking pass re-reads each major or critical finding with its imports;
+  unconfirmed and speculative findings become leads, and only confirmed
+  findings can fail the gate *(P2-05, P2-06, P2-08)*.
+- Inline suppression comments and a baseline file dismiss false alarms
+  *(P2-11)*.
 
 **Large codebases (§3.1, first steps)**
 
-- Files are batched by count and bytes; oversized files are split by line
-  range and diffs by hunk instead of being truncated.
+- Files are batched by count and bytes, with import-connected JS/TS files
+  kept in one batch *(P3-01)*; oversized files are split by line range and
+  diffs by hunk instead of being truncated.
 - A clipped line (minified code) marks the review incomplete, so CI exits `3`
   instead of passing silently.
 - `--dry-run` shows batches and estimated input tokens before paying.
@@ -74,6 +92,10 @@ picked up, before the branch.
 - A repository's own `review.config.json` cannot change the model, gate,
   context requirement or request rate.
 - Config files are validated; unknown keys fail the run.
+- In CI, business rules, context files, review settings and suppressions come
+  from the target branch, so a pull request cannot rewrite the rules it is
+  judged by *(P4-02, P2-11)*.
+- Secrets are masked before any code reaches the model *(P4-03)*.
 
 **Skills (§3.3, first steps)**
 
@@ -81,7 +103,17 @@ picked up, before the branch.
 
 **Business rules**
 
-- `BUSINESS_LOGIC.md` and a project context file are added to every prompt.
+- `BUSINESS_LOGIC.md` and a project context file are added to every prompt;
+  rules are numbered (R1, R2 …) and findings name the rule they break
+  *(P2-02)*.
+
+**Benchmark (§6, first steps)**
+
+- The shop case: a vulnerable app with 21 planted bugs and 8 decoys, and its
+  fixed version *(P1-02, P1-04)*.
+- `scripts/eval/` scores recall, precision, F1, paired recall and decoy hits
+  over several runs, crediting a finding only when its claim fits the bug
+  *(P1-03, P1-09)*.
 
 ### Gaps against the brief
 
@@ -123,13 +155,42 @@ app, which has two bugs planted against its `BUSINESS_LOGIC.md`.
   test files, and most of the 26 minor and info findings are style or
   maintainability.
 - **Cost:** about 266k input tokens for a ~20-file app; the cost showed as
-  unavailable (fixed by the pricing work on the current branch).
+  unavailable (fixed by the pricing work in P0-01).
 
 These lessons are tracked as P1-01, P2-01 to P2-06 and P3-01. P1-01 (the
 benchmark that now measures them) and P3-01 (import-aware batching, which
 fixes the cross-batch false positive above) are **done**; the quantitative
 baseline lives in `benchmark/eval-results/`. The finding-quality lessons
 (P2-01 to P2-06) remain the next focus, now measurable against that baseline.
+
+### Status after 1.0.0: the NodeGoat run
+
+Runs `261298f9` (`deepseek/deepseek-flash`) and `7ebcb836`
+(`deepseek/deepseek-v4-pro`), 2026-12-09, scanned OWASP NodeGoat
+(`c5cb68a`) with the published 1.0.0 image: 44 files in 8 batches, 39 and
+44 findings, no errors, about $0.10 and $0.22.
+
+- **CSRF was missed by both models.** NodeGoat has its `csrf()` middleware
+  commented out in `server.js` and forms that post without a token. Flash
+  named it only as an unverified lead in a batch summary; Pro reported none.
+- **Why:** the prompt sends "a control that may live in code not shown" to
+  the summary, not to findings; `server.js` (batch 3) and the routes that
+  change state (batches 1-2) were reviewed apart; and the views
+  (`app/views/*.html`) were never reviewed, since every reviewed file is
+  `.js`.
+- **The benchmark cannot see it:** the shop case has no CSRF bug and
+  `benchmark/cwe-classes.json` has no `csrf` class, so the 91.7% recall
+  says nothing about missing-control bugs.
+- **Other evidence issues:** some findings cite the wrong line (Pro puts the
+  HTTP listener at `server.js:111`, whose snippet is the commented CSRF
+  code), and the checker confirmed claims the source contradicts (missing
+  `httpOnly`, which `express-session` sets by default; XSS through a
+  `website` field rendered in an input value).
+
+Tracked in P1-08: a planted CSRF bug (cookie session, a form route with no
+token check, and a decoy route that checks one), used to measure three
+fixes: missing controls as findings when the code shown proves them, the
+app entry file sent with every route batch, and templates in scans.
 
 ## Plan
 
@@ -138,7 +199,7 @@ every later claim (fewer false positives, better recall, memory helps) has to
 be measured on a benchmark, and every later feature needs a structured
 finding model and coverage data to build on.
 
-### Phase 0: Finish the current branch and the study (WP1)
+### Phase 0: Study and architecture (WP1)
 
 - [x] **P0-01** Merge `feat/retry-and-pricing` (retried calls, model prices,
       partial token flags).
@@ -185,10 +246,15 @@ finding model and coverage data to build on.
       (#15), so the eval scripts can run whole-repo scans. Moved from P3-12.
 - [ ] **P1-08** At least one large real-world repository with planted bugs,
       to measure coverage, cost and time where the context window matters
-      (§3.1, §6).
+      (§3.1, §6). Includes a planted CSRF bug and its decoy, missed on
+      NodeGoat (see "Status after 1.0.0"), and a re-run of the shop baseline
+      on OpenCode 1.19.6 that checks the SHOP-08 and SHOP-20 misses with N=3 (#62).
 - [x] **P1-09** Matcher credits a finding only when its claim fits the bug
       (class or cited rule), not by location alone: a wrong finding on a
       bug's line currently counts as a catch (SHOP-20, SHOP-04 in #50).
+- [ ] **P1-10** Second batch of shop vulnerabilities: stored XSS, ReDoS,
+      command injection, upload bypass, unsafe deserialization, and XXE in a
+      second case in Python (#37).
 
 ### Phase 2: Finding quality and proof-based reporting (§3.4, §3.5, §3.6, contribution 9)
 
@@ -199,11 +265,10 @@ a security-scope + test-file + dedup policy, sharpened skills, and a
 checking pass that demotes unconfirmed findings to leads; the gate ignores
 leads). Measured on the shop eval (deepseek-flash, N=1): **precision 55.8% →
 95.2%, false alarms on correct code 17 → 4, F1 70.3% → 92.5%**, with recall
-95% → 90%. Follow-up: the recall dip was two missed bugs (SHOP-08 crypto
-timing-safe compare, SHOP-20 business logic) — likely the skills
-over-suppressing a crypto finding; tune and confirm with N=3. Remaining
-P2-07 to P2-12 (full finding schema, SARIF, suppression, YAML policy) are
-sub-projects ②/③.
+95% → 90%. The recall dip was two missed bugs (SHOP-08 crypto timing-safe
+compare, SHOP-20 business logic); checking them is part of the shop baseline
+re-run in P1-08. P2-07, P2-08 and P2-11 have since shipped; SARIF export and
+import and the YAML policy (P2-09, P2-10, P2-12) remain.
 
 - [x] **P2-01** Security-focused prompt by default: `src/core/prompts.js`
       asks for correctness, performance, maintainability and style. Keep only
@@ -393,39 +458,23 @@ sub-projects ②/③.
       `npm run release:image`), and the "Gaps against the brief" table brought
       up to date.
 
-## v1.0 release checklist
+## v1.0 (shipped 2026-12-09)
 
 v1.0 means a team can put OpenCodeReviewer in front of its pull requests and
 trust the gate: the reviewed code cannot switch it off, secrets do not leave
-the repository, a false alarm can be dismissed, and the published numbers hold
-beyond one test app. Everything else on this roadmap can follow v1.0.
+the repository, a false alarm can be dismissed, and the matcher credits
+findings by claim. It shipped with P4-02, P4-03, P2-11, P1-09, P10-06 and
+P10-07; see `CHANGELOG.md`.
 
-**Trust the gate**
-
-- [x] **P4-02** Business rules, context and settings come from the target
-      branch in CI, so a pull request cannot rewrite the rules it is judged by.
-- [x] **P4-03** Secrets are masked before any code reaches the model.
-- [x] **P2-11** Inline suppressions and a baseline file, so a false alarm
-      does not block a pipeline for good.
-
-**Trust the numbers**
-
-- [x] **P1-09** Matcher credits findings by claim, not location alone.
-
-**Ship it**
-
-- [x] **P10-06** One pinned OpenCode version per release (1.19.6), always
-      the bundled binary.
-- [x] **P10-07** Release basics: `1.0.0`, tag, CHANGELOG, published image,
-      up-to-date gaps table.
-
-Moved after v1.0: the second benchmark case (P1-08). Not needed for v1.0: SARIF and other integrations (P2-09, P2-10, P2-12), the
-coverage ledger (P3-02), multi-agent review (Phase 5), live validation
+Moved after v1.0: the second benchmark case (P1-08). Not needed for v1.0:
+SARIF and other integrations (P2-09, P2-10, P2-12), the coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 (Phase 7), memory (Phase 8), and tool comparisons (P1-06, P10-01).
 
 ## Next pull requests
 
 After v1.0:
 
-1. **P1-08** Second benchmark case (also re-runs the shop baseline on
-   OpenCode 1.19.6).
+1. **P1-08** Second benchmark case with a planted CSRF bug (also re-runs
+   the shop baseline on OpenCode 1.19.6) (#62).
+2. **P1-10** Second batch of shop vulnerabilities (#37).
+3. **P2-09** SARIF 2.1.0 export (#11).
