@@ -440,7 +440,8 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
 - [ ] **P9-08** Simpler dashboard and report: recent runs and a New review
       button first, the gate result shown once, severity filters that
       isolate one severity in a click, findings collapsed to title, file and
-      line, keyboard shortcuts, and layouts checked at narrow widths (#63).
+      line, keyboard shortcuts, and layouts checked at narrow widths; then
+      the landing page shows real dashboard screenshots (#63).
 
 ### Phase 10: Evaluation and release (WP8, WP9, contributions 6–8)
 
@@ -461,6 +462,9 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
       published Docker image (`ghcr.io/abbousaad/opencodereviewer`, pushed by
       `npm run release:image`), and the "Gaps against the brief" table brought
       up to date.
+- [x] **P10-08** Landing page for developers on GitHub Pages
+      (`docs/index.html`), with the image tag checked by the version test
+      (#65).
 
 ## v1.0 (shipped 2026-12-09)
 
