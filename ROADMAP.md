@@ -6,8 +6,8 @@ Codebases and Validating Business Logic Vulnerabilities*, and orders the
 remaining work. Section numbers (§) refer to the brief.
 
 Status as of 2026-12-19: 1.0.0 released (tag `v1.0.0`, 2026-12-09; see
-`CHANGELOG.md`). Items marked with a task ID, for example *(P0-01)*, landed
-with that task.
+`CHANGELOG.md`). Next: v1.1, see the "v1.1 release checklist". Items marked
+with a task ID, for example *(P0-01)*, landed with that task.
 
 ## Tracking
 
@@ -28,8 +28,8 @@ merges, tick the task here in the same PR. IDs are never reused: a dropped
 task keeps its ID and is struck through.
 
 Older issues that predate this scheme are mapped to an ID in the task text.
-Issues for the new IDs are not created yet; create each one when its task is
-picked up, before the branch.
+Create a task's issue when the task is planned into a release or picked up,
+before the branch.
 
 ## Where we are
 
@@ -71,9 +71,11 @@ picked up, before the branch.
   P2-03, P2-04)*.
 - Findings carry `id`, `cwe`, `owasp`, `cvss`, `rule`, `evidence`, `status`
   and `proof` *(P2-07)*.
-- A checking pass re-reads each major or critical finding with its imports;
-  unconfirmed and speculative findings become leads, and only confirmed
-  findings can fail the gate *(P2-05, P2-06, P2-08)*.
+- A checking pass re-reads each finding at or above the gate with its
+  imports. Findings it rejects, including speculation about unseen code, no
+  longer fail the gate; confirmed findings, and any whose check failed, still
+  do. Blocking on confirmed findings only is the `proofGate` setting, off by
+  default *(P2-05, P2-06, P2-08)*.
 - Inline suppression comments and a baseline file dismiss false alarms
   *(P2-11)*.
 
@@ -123,9 +125,9 @@ picked up, before the branch.
 | §3.1 Coverage | No per-file record of reviewed / skipped (with reason) / failed *(P3-02)*. Import-connected JS/TS files share a batch *(P3-01)*, but non-JS languages and call/route relationships still rely on folder adjacency. No syntax-aware splitting, no full code graph, no entry-point map, no layered passes, no shared memory between batches, no budget stop. |
 | §3.1 Written guarantees | Rules are numbered (R1, R2 …) and findings name the rule they break *(P2-02)*, but nothing drafts `BUSINESS_LOGIC.md` when it is missing. |
 | §3.2 Threat model | No threat model document. Rules and settings come from the target branch in CI *(P4-02)* and secret masking is pattern-based *(P4-03)*, but no "repository text is data" rule is tested against prompt-injection samples *(P4-04)*, OpenCode runs from the app folder *(P4-05)*, and verdicts are not tamper-protected *(P4-06)*. |
-| §3.3 Multi-agent | One review prompt per batch plus a checking pass for major and critical findings *(P2-06)*. No planner, specialist reviewers, verifier, or skills by surface and family. |
+| §3.3 Multi-agent | One review prompt per batch plus a checking pass for findings at or above the gate *(P2-06)*. No planner, specialist reviewers or verifier. Skills loaded by stack, surface and family are planned for v1.1 to v1.3 *(P5-04, P5-05, P5-09 to P5-13)*. |
 | §3.4 Live validation | None. Findings carry a status (`lead`, `confirmed` …) *(P2-07)*, but `confirmed` means the checking pass agreed, not that the bug was replayed: no proof test, sandbox, browser or API agent. |
-| §3.5 False positives | Measured by the eval on one benchmark app only *(P1-08 follows 1.0)*. Unconfirmed findings become leads *(P2-06)*, and suppressions and a baseline dismiss false alarms *(P2-11)*. No AI triage of scanner output, no per-file verdict cache. |
+| §3.5 False positives | Measured by the eval on one benchmark app only; a second case comes in v1.1 *(P1-08)*. Findings the checking pass rejects stop blocking *(P2-06)*, and suppressions and a baseline dismiss false alarms *(P2-11)*. No AI triage of scanner output, no per-file verdict cache. |
 | §3.6 Single pipeline step | No connectors for Semgrep, SCA, secret scanning or ZAP. No SARIF 2.1.0 / CycloneDX import or SARIF export. A single severity gate instead of a YAML policy. |
 | §3.7 Learning | No pattern memory, no anti-patterns, no poisoning defences. |
 | §6 Evaluation | One benchmark case (the shop app, 21 planted bugs and 8 decoys), an eval harness with a claim-aware matcher, and baselines *(P1-02 to P1-04, P1-09)*. No second case yet *(P1-08)* and no comparison with other tools *(P1-06, P10-01)*. |
@@ -162,7 +164,8 @@ These lessons are tracked as P1-01, P2-01 to P2-06 and P3-01. P1-01 (the
 benchmark that now measures them) and P3-01 (import-aware batching, which
 fixes the cross-batch false positive above) are **done**; the quantitative
 baseline lives in `benchmark/eval-results/`. The finding-quality lessons
-(P2-01 to P2-06) remain the next focus, now measurable against that baseline.
+(P2-01 to P2-06) shipped in 1.0; their effect is measured in the Phase 2
+intro below.
 
 ### Status after 1.0.0: the NodeGoat run
 
@@ -188,10 +191,11 @@ Runs `261298f9` (`deepseek/deepseek-flash`) and `7ebcb836`
   `httpOnly`, which `express-session` sets by default; XSS through a
   `website` field rendered in an input value).
 
-Tracked in P1-08: a planted CSRF bug (cookie session, a form route with no
-token check, and a decoy route that checks one), used to measure three
-fixes: missing controls as findings when the code shown proves them, the
-app entry file sent with every route batch, and templates in scans.
+P1-08 plants a CSRF bug (cookie session, a form route with no token check,
+and a decoy route that checks one) to measure three fixes, each its own v1.1
+task: missing controls as findings when the code shown proves them (P5-10),
+the app entry file sent with every route batch (P3-14), and templates in
+scans (P3-13).
 
 ## Plan
 
@@ -249,7 +253,8 @@ finding model and coverage data to build on.
       to measure coverage, cost and time where the context window matters
       (§3.1, §6). Includes a planted CSRF bug and its decoy, missed on
       NodeGoat (see "Status after 1.0.0"), and a re-run of the shop baseline
-      on OpenCode 1.19.6 that checks the SHOP-08 and SHOP-20 misses with N=3 (#62).
+      on OpenCode 1.19.6 that checks the SHOP-08 and SHOP-20 misses with N=3
+      (#62).
 - [x] **P1-09** Matcher credits a finding only when its claim fits the bug
       (class or cited rule), not by location alone: a wrong finding on a
       bug's line currently counts as a catch (SHOP-20, SHOP-04 in #50).
@@ -261,15 +266,15 @@ finding model and coverage data to build on.
 
 Quick wins from the first full review come first in this phase.
 
-P2-01 to P2-06 shipped as "P2① finding precision" (finding `status`/`rule`,
-a security-scope + test-file + dedup policy, sharpened skills, and a
-checking pass that demotes unconfirmed findings to leads; the gate ignores
-leads). Measured on the shop eval (deepseek-flash, N=1): **precision 55.8% →
-95.2%, false alarms on correct code 17 → 4, F1 70.3% → 92.5%**, with recall
-95% → 90%. The recall dip was two missed bugs (SHOP-08 crypto timing-safe
-compare, SHOP-20 business logic); checking them is part of the shop baseline
-re-run in P1-08. P2-07, P2-08 and P2-11 have since shipped; SARIF export and
-import and the YAML policy (P2-09, P2-10, P2-12) remain.
+P2-01 to P2-06 shipped as "P2① finding precision" (finding `status`/`rule`, a
+security-scope + test-file + dedup policy, sharpened skills, and a checking
+pass whose rejected findings stop blocking). Measured on the shop eval
+(deepseek-flash, N=1): **precision 55.8% → 95.2%, false alarms on correct code
+17 → 4, F1 70.3% → 92.5%**, with recall 95% → 90%. The recall dip was two
+missed bugs (SHOP-08 crypto timing-safe compare, SHOP-20 business logic);
+checking them is part of the shop baseline re-run in P1-08. P2-07, P2-08 and
+P2-11 have since shipped; SARIF export and import and the YAML policy (P2-09,
+P2-10, P2-12) remain.
 
 - [x] **P2-01** Security-focused prompt by default: `src/core/prompts.js`
       asks for correctness, performance, maintainability and style. Keep only
@@ -300,8 +305,9 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
 - [ ] **P2-09** SARIF 2.1.0 export (#11).
 - [ ] **P2-10** SARIF 2.1.0 and CycloneDX import.
 - [x] **P2-11** Finding fingerprints, inline suppression comments and a
-      baseline file (#14). Suppressions never apply to secrets or critical
-      findings without a person's approval.
+      baseline file (#14). Shipped without the planned rule that suppressions
+      of secrets and critical findings need a person's approval: that is
+      P2-14.
 - [ ] **P2-12** YAML policy file: Block / Warn rules by severity, CVSS, CWE,
       OWASP category, scanner, age, branch; replaces `severityGate` and sets
       the exit code.
@@ -310,6 +316,9 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
       (`proofGate: false`) every finding the checking pass did not reject
       blocks. Either turn `proofGate` on by default or correct the wording
       (#72).
+- [ ] **P2-14** Suppressions of secrets and critical findings need a person's
+      approval: today a `review-ignore` comment or a baseline entry silences
+      any finding, critical ones included (#74).
 
 ### Phase 3: Full coverage of large codebases (§3.1, WP3, contribution 2)
 
@@ -507,8 +516,9 @@ findings by claim. It shipped with P4-02, P4-03, P2-11, P1-09, P10-06 and
 P10-07; see `CHANGELOG.md`.
 
 Moved after v1.0: the second benchmark case (P1-08). Not needed for v1.0:
-SARIF and other integrations (P2-09, P2-10, P2-12), the coverage ledger (P3-02), multi-agent review (Phase 5), live validation
-(Phase 7), memory (Phase 8), and tool comparisons (P1-06, P10-01).
+SARIF and other integrations (P2-09, P2-10, P2-12), the coverage ledger
+(P3-02), multi-agent review (Phase 5), live validation (Phase 7), memory
+(Phase 8), and tool comparisons (P1-06, P10-01).
 
 ## v1.1 release checklist
 
@@ -560,7 +570,12 @@ baseline; the cost change per run is in the CHANGELOG.
 - [ ] **P5-14** Team skills, if wanted.
 
 Not tied to a release: P9-08 (simpler dashboard, then real screenshots on
-the landing page) and P2-09 (SARIF export) ship when they are ready.
+the landing page), P2-09 (SARIF export) and P2-14 (approval for suppressing
+secrets and critical findings) ship when they are ready.
+
+Thesis work runs alongside the releases: the study and architecture notes
+(P0-02 to P0-04), the tool comparisons (P1-06, P10-01), the ablations and
+stability analysis (P5-08, P10-02, P10-03) and the report (P10-05).
 
 ## Next pull requests
 
