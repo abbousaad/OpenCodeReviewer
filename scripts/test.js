@@ -3188,6 +3188,16 @@ test('the CHANGELOG top entry and the README image match package.json', () => {
   assert.ok(readFileSync('README.md', 'utf8').includes(`ghcr.io/abbousaad/opencodereviewer:${version}`));
 });
 
+test('the landing page names only the package.json version', () => {
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  const page = readFileSync('docs/index.html', 'utf8');
+  const tags = [...page.matchAll(/opencodereviewer:(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+  assert.ok(tags.length > 0);
+  assert.deepEqual([...new Set(tags)], [version]);
+  const labels = [...page.matchAll(/\bv(\d+\.\d+\.\d+)\b/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(labels)], [version]);
+});
+
 test('release-image refuses to run outside a git repository', (t) => {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'release-nogit-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
