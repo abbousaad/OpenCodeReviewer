@@ -22,7 +22,8 @@ The same ID is used everywhere the task appears:
 | Commit and PR title | `[P3-02] <change>` | `[P3-02] Group files by imports before batching` |
 | PR description | `Closes #<issue>` | `Closes #42` |
 
-Each issue carries the label of its phase (`phase-0` … `phase-10`). When a PR
+Each issue carries the label of its phase (`phase-0` … `phase-10`) and,
+once planned, the milestone of its release (`v1.1`, `v1.2`, `v1.3`). When a PR
 merges, tick the task here in the same PR. IDs are never reused: a dropped
 task keeps its ID and is struck through.
 
@@ -304,6 +305,11 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
 - [ ] **P2-12** YAML policy file: Block / Warn rules by severity, CVSS, CWE,
       OWASP category, scanner, age, branch; replaces `severityGate` and sets
       the exit code.
+- [ ] **P2-13** Make the docs and the gate agree: the CHANGELOG and this
+      roadmap say only confirmed findings fail the gate, but by default
+      (`proofGate: false`) every finding the checking pass did not reject
+      blocks. Either turn `proofGate` on by default or correct the wording
+      (#72).
 
 ### Phase 3: Full coverage of large codebases (§3.1, WP3, contribution 2)
 
@@ -336,6 +342,12 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
 - [ ] **P3-11** Completion check: a fresh agent re-checks coverage until it
       finds nothing new.
 - ~~**P3-12** Headless `scan` command~~ Moved to P1-07.
+- [ ] **P3-13** Review templates in scans (`.html`, `.ejs`, `.hbs`, `.pug`,
+      `.jinja` and similar): NodeGoat's views were never reviewed because
+      every reviewed file was `.js` (#68).
+- [ ] **P3-14** Send the app entry file (`server.js`, `app.js`, `app.py` …)
+      with every batch that holds routes, so app-wide middleware such as a
+      CSRF check is in view when a route is judged (#69).
 
 ### Phase 4: Threat model and hardening (§3.2, WP4, contribution 3)
 
@@ -363,9 +375,10 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
       the other classes.
 - [ ] **P5-03** Verifier that re-checks each finding against the code and
       rules. Replaces the checking pass from P2-06.
-- [ ] **P5-04** Skills by surface (identity and sessions, browser, messaging
-      and APIs, exports and caches, infrastructure, AI agents), loaded only
-      when the repository has that surface.
+- [ ] **P5-04** Skills by surface (identity and sessions, browser, files,
+      outbound calls, data stores, messaging and APIs, exports and caches,
+      infrastructure, AI agents), loaded only when the repository has that
+      surface (P5-09).
 - [ ] **P5-05** Skills by family (access rights, identity, input trusted too
       early, multi-step flows, money and limits).
 - [ ] **P5-06** Review techniques in the skills: sibling-handler comparison,
@@ -376,6 +389,25 @@ import and the YAML policy (P2-09, P2-10, P2-12) remain.
       app.
 - [ ] **P5-08** Ablation: one agent vs several, with and without business
       rules.
+- [ ] **P5-09** Skill loader: each skill declares when it applies
+      (languages, frameworks, file patterns, imports); a detector picks the
+      skills for each batch under a size cap; the report lists the skills each
+      batch used. The precision rules now copied into both OWASP skills move
+      into one always-on `core-precision` skill. No change in results (#67).
+- [ ] **P5-10** Missing-controls skill: CSRF, security headers, rate limits
+      on sign-in and reset. A missing control becomes a finding when the code
+      shown proves it is absent (for example the app entry file and a
+      state-changing form route), not only a lead in the summary (#70).
+- [ ] **P5-11** Express and Node framework pack: middleware order, body
+      parsers, `res.render` and template engines, session and cookie
+      settings, error handlers (#71).
+- [ ] **P5-12** Python framework pack (FastAPI, Django, Flask), measured on
+      the Python case from P1-10.
+- [ ] **P5-13** More framework packs: Spring, Rails, Go `net/http`, Laravel.
+- [ ] **P5-14** Team skills (optional): a repository adds its own skills,
+      for example for an internal auth library. In CI they are read from the
+      target branch, like the business rules, so a pull request cannot add a
+      skill that silences its own findings.
 
 ### Phase 6: Scanner connectors and AI triage (§3.5, §3.6, contribution 1)
 
@@ -478,11 +510,67 @@ Moved after v1.0: the second benchmark case (P1-08). Not needed for v1.0:
 SARIF and other integrations (P2-09, P2-10, P2-12), the coverage ledger (P3-02), multi-agent review (Phase 5), live validation
 (Phase 7), memory (Phase 8), and tool comparisons (P1-06, P10-01).
 
+## v1.1 release checklist
+
+v1.1 means the reviewer catches the bug class it is known to miss (missing
+controls such as CSRF), its skills load by stack, and the benchmark shows
+precision held. Every skill PR reports its benchmark change: recall for its
+class up, precision not down, cost per run stated.
+
+**Measure first**
+
+- [ ] **P1-08** Second benchmark case with a planted CSRF bug and its decoy,
+      and the shop baseline re-run on OpenCode 1.19.6 (#62).
+
+**Groundwork**
+
+- [ ] **P5-09** Skill loader and the shared `core-precision` skill, with no
+      change in results (#67).
+
+**Fix the known misses**
+
+- [ ] **P3-13** Templates in scans (#68).
+- [ ] **P3-14** The app entry file with every route batch (#69).
+- [ ] **P5-10** Missing-controls skill (#70).
+- [ ] **P5-11** Express and Node framework pack (#71).
+
+**Housekeeping**
+
+- [ ] **P2-13** The docs and the gate agree on what blocks (#72).
+
+**Release criteria:** CSRF is caught on the P1-08 case and its decoy is not
+flagged; shop precision stays within a couple of points of the re-run
+baseline; the cost change per run is in the CHANGELOG.
+
+## v1.2: business-logic depth
+
+- [ ] **P1-10** Second batch of shop vulnerabilities and the Python case
+      (#37).
+- [ ] **P5-05** The five family skills, one PR each, each measured.
+- [ ] **P5-04** First surface skills: browser (XSS, templates, CSP) and files
+      (upload, traversal, zip slip).
+
+## v1.3: breadth
+
+- [ ] **P5-12** Python framework pack.
+- [ ] **P5-13** More framework packs.
+- [ ] **P5-04** The other surface skills: outbound calls, data stores,
+      infrastructure, AI apps (OWASP Top 10 for LLM Applications).
+- [ ] **P5-06** Review techniques in the skills.
+- [ ] **P5-14** Team skills, if wanted.
+
+Not tied to a release: P9-08 (simpler dashboard, then real screenshots on
+the landing page) and P2-09 (SARIF export) ship when they are ready.
+
 ## Next pull requests
 
-After v1.0:
+Toward v1.1, in order:
 
-1. **P1-08** Second benchmark case with a planted CSRF bug (also re-runs
-   the shop baseline on OpenCode 1.19.6) (#62).
-2. **P1-10** Second batch of shop vulnerabilities (#37).
-3. **P2-09** SARIF 2.1.0 export (#11).
+1. **P1-08** Second benchmark case with a planted CSRF bug, and the shop
+   baseline re-run on OpenCode 1.19.6 (#62).
+2. **P5-09** Skill loader and `core-precision` (#67).
+3. **P3-13** and **P3-14** Templates in scans; the entry file with route
+   batches (#68, #69).
+4. **P5-10** Missing-controls skill (#70).
+5. **P5-11** Express and Node pack (#71).
+6. **P2-13** Docs and gate agree (#72).
