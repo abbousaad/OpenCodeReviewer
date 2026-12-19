@@ -248,7 +248,7 @@ finding model and coverage data to build on.
       to measure coverage, cost and time where the context window matters
       (§3.1, §6). Includes a planted CSRF bug and its decoy, missed on
       NodeGoat (see "Status after 1.0.0"), and a re-run of the shop baseline
-      on OpenCode 1.19.6 that checks the SHOP-08 and SHOP-20 misses with N=3.
+      on OpenCode 1.19.6 that checks the SHOP-08 and SHOP-20 misses with N=3 (#62).
 - [x] **P1-09** Matcher credits a finding only when its claim fits the bug
       (class or cited rule), not by location alone: a wrong finding on a
       bug's line currently counts as a catch (SHOP-20, SHOP-04 in #50).
@@ -475,6 +475,6 @@ SARIF and other integrations (P2-09, P2-10, P2-12), the coverage ledger (P3-02),
 After v1.0:
 
 1. **P1-08** Second benchmark case with a planted CSRF bug (also re-runs
-   the shop baseline on OpenCode 1.19.6).
+   the shop baseline on OpenCode 1.19.6) (#62).
 2. **P1-10** Second batch of shop vulnerabilities (#37).
 3. **P2-09** SARIF 2.1.0 export (#11).
